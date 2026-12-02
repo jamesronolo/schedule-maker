@@ -59,7 +59,14 @@
   progress { accent-color:var(--accent2); }
   #preview { border-color:var(--line); }
   canvas { border:1px solid var(--line); border-radius:12px; box-shadow:0 8px 30px rgba(0,0,0,.4); }
+  canvas { max-width:100%; max-height:80vh; width:auto; height:auto; border:1px solid var(--line); border-radius:12px; box-shadow:0 8px 30px rgba(0,0,0,.4); }
+  input[type=number] { width:100%; padding:9px 11px; background:rgba(255,255,255,.07); color:var(--ink); border:1px solid var(--line); border-radius:10px; }
+  #canvasWrap { text-align:center; }
   main { margin-bottom:40px; }
+  select { padding:9px 11px; background:rgba(255,255,255,.07); color:var(--ink); border:1px solid var(--line); border-radius:10px; font-size:.9rem; }
+  select option { color:#111; }
+  input[type=color] { width:100%; height:38px; padding:2px; border:1px solid var(--line); border-radius:10px; background:rgba(255,255,255,.07); cursor:pointer; }
+  label.chk { flex-direction:row; align-items:center; gap:8px; min-width:0; flex:none; color:var(--ink); }
 </style>
 </head>
 <body>
@@ -96,6 +103,47 @@
     <div class="row">
       <label>Section title<input type="text" id="title" value="BEED 1"></label>
       <label>Class adviser<input type="text" id="adviser" placeholder="Adviser name"></label>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <label>Subtitle<input type="text" id="subtitle" value="Weekly Class Schedule"></label>
+      <label>Template
+        <select id="template"></select>
+      </label>
+      <label>Header color<input type="color" id="headerColor" value="#1e3a8a"></label>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <label>Start hour<select id="startHour"></select></label>
+      <label>End hour<select id="endHour"></select></label>
+      <label>Font<select id="font">
+        <option value="Arial">Arial</option>
+        <option value="Georgia">Georgia</option>
+        <option value="Verdana">Verdana</option>
+        <option value="Trebuchet MS">Trebuchet MS</option>
+        <option value="Courier New">Courier New</option>
+      </select></label>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <label>Size / orientation
+        <select id="size">
+          <option value="auto">Horizontal – Auto (1400 wide)</option>
+          <option value="1920x1080">Horizontal – Desktop wallpaper 1920×1080</option>
+          <option value="1080x1920">Vertical – Phone wallpaper 1080×1920</option>
+          <option value="1170x2532">Vertical – iPhone 1170×2532</option>
+          <option value="1080x2400">Vertical – Android 1080×2400</option>
+          <option value="custom">Custom size…</option>
+        </select>
+      </label>
+      <label id="customBox" style="display:none">Custom width × height (px)
+        <span class="row" style="flex-wrap:nowrap"><input type="number" id="customW" value="1080" min="400" max="6000"><input type="number" id="customH" value="1920" min="400" max="6000"></span>
+      </label>
+      <label class="chk"><input type="checkbox" id="safeTop"> Leave space at top for phone clock</label>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <label class="chk"><input type="checkbox" id="showLunch" checked> Lunch band (12:00–1:00)</label>
+      <label class="chk"><input type="checkbox" id="showSat" checked> Show Saturday</label>
+      <label class="chk"><input type="checkbox" id="showTimes" checked> Times inside blocks</label>
+      <label class="chk"><input type="checkbox" id="showTeacher" checked> Teacher in blocks</label>
+      <button id="resetBtn" class="secondary" type="button">Reset customization</button>
     </div>
     <div class="row" style="margin-top:10px">
       <button id="genBtn">Generate timetable</button>
@@ -283,59 +331,136 @@
     if (cur) lines.push(cur);
     return lines;
   }
+  /* ---------- Templates & customization ---------- */
+  const TEMPLATES = {
+    'Classic Blue': { header:'#1e3a8a', headerText:'#ffffff', bg:'#ffffff', rowA:'#ffffff', rowB:'#f9fafb', grid:'#9ca3af', text:'#111827', sub:'#4b5563', lunchBg:'#fef3c7', lunchText:'rgba(180,83,9,.35)', palette:COLORS },
+    'Pastel':       { header:'#a78bfa', headerText:'#ffffff', bg:'#fffaf5', rowA:'#fffaf5', rowB:'#fdf2f8', grid:'#e9d5ff', text:'#3b0764', sub:'#7c3aed', lunchBg:'#fce7f3', lunchText:'rgba(157,23,77,.35)', palette:['#fbcfe8','#bae6fd','#bbf7d0','#fde68a','#ddd6fe','#fed7aa','#a7f3d0','#fecaca','#c7d2fe','#fef08a'] },
+    'Dark':         { header:'#0f172a', headerText:'#e2e8f0', bg:'#111827', rowA:'#111827', rowB:'#1f2937', grid:'#374151', text:'#f9fafb', sub:'#9ca3af', lunchBg:'#292524', lunchText:'rgba(251,191,36,.45)', palette:['#7c3aed','#0891b2','#059669','#d97706','#db2777','#2563eb','#dc2626','#65a30d','#9333ea','#0d9488'], blockText:'#ffffff' },
+    'Minimal':      { header:'#111827', headerText:'#ffffff', bg:'#ffffff', rowA:'#ffffff', rowB:'#ffffff', grid:'#d1d5db', text:'#111827', sub:'#6b7280', lunchBg:'#f3f4f6', lunchText:'rgba(107,114,128,.5)', palette:['#e5e7eb','#d1d5db','#f3f4f6','#e2e8f0','#e7e5e4','#dbeafe','#dcfce7','#fef9c3'] },
+    'Sunset':       { header:'#be123c', headerText:'#ffffff', bg:'#fff7ed', rowA:'#fff7ed', rowB:'#ffedd5', grid:'#fdba74', text:'#431407', sub:'#9a3412', lunchBg:'#fde68a', lunchText:'rgba(146,64,14,.4)', palette:['#fda4af','#fdba74','#fcd34d','#f9a8d4','#fb923c','#fecdd3','#fde047','#f87171'] }
+  };
+  const DEFAULTS = { template:'Classic Blue', headerColor:'#1e3a8a', startHour:8, endHour:17, font:'Arial', showLunch:true, showSat:true, showTimes:true, showTeacher:true, subtitle:'Weekly Class Schedule', size:'auto', customW:1080, customH:1920, safeTop:false };
+  const STORE = 'timetable-maker-settings';
+
+  function getSettings() {
+    return {
+      template: $('template').value, headerColor: $('headerColor').value,
+      startHour: +$('startHour').value, endHour: +$('endHour').value, font: $('font').value,
+      showLunch: $('showLunch').checked, showSat: $('showSat').checked,
+      showTimes: $('showTimes').checked, showTeacher: $('showTeacher').checked,
+      subtitle: $('subtitle').value,
+      size: $('size').value, customW: +$('customW').value || 1080, customH: +$('customH').value || 1920, safeTop: $('safeTop').checked
+    };
+  }
+  function applySettings(s) {
+    $('template').value = s.template; $('headerColor').value = s.headerColor;
+    $('startHour').value = s.startHour; $('endHour').value = s.endHour; $('font').value = s.font;
+    $('showLunch').checked = s.showLunch; $('showSat').checked = s.showSat;
+    $('showTimes').checked = s.showTimes; $('showTeacher').checked = s.showTeacher;
+    $('subtitle').value = s.subtitle;
+    $('size').value = s.size; $('customW').value = s.customW; $('customH').value = s.customH; $('safeTop').checked = s.safeTop;
+    $('customBox').style.display = s.size === 'custom' ? '' : 'none';
+  }
+  function initSettings() {
+    Object.keys(TEMPLATES).forEach(n => $('template').add(new Option(n, n)));
+    for (let h = 5; h <= 22; h++) {
+      $('startHour').add(new Option(fmt(h), h));
+      $('endHour').add(new Option(fmt(h), h));
+    }
+    let s = DEFAULTS;
+    try { s = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem(STORE) || '{}')); } catch (e) {}
+    applySettings(s);
+    $('template').onchange = () => { $('headerColor').value = TEMPLATES[$('template').value].header; changed(); };
+    ['headerColor','startHour','endHour','font','showLunch','showSat','showTimes','showTeacher','subtitle','size','customW','customH','safeTop'].forEach(id => $(id).addEventListener('change', changed));
+    $('size').addEventListener('change', () => {
+      $('customBox').style.display = $('size').value === 'custom' ? '' : 'none';
+      const v = $('size').value;
+      if (/^(1080x1920|1170x2532|1080x2400)$/.test(v)) $('safeTop').checked = true;
+      else if (v === 'auto' || v === '1920x1080') $('safeTop').checked = false;
+      changed();
+    });
+    $('subtitle').addEventListener('input', changed);
+    $('resetBtn').onclick = () => { applySettings(DEFAULTS); changed(); };
+  }
+  function changed() {
+    const s = getSettings();
+    if (s.endHour <= s.startHour) { s.endHour = Math.min(22, s.startHour + 1); $('endHour').value = s.endHour; }
+    try { localStorage.setItem(STORE, JSON.stringify(getSettings())); } catch (e) {}
+    if (getRows().length) generate();
+  }
+
   function generate() {
+    const S = getSettings();
+    if (S.endHour <= S.startHour) { S.endHour = S.startHour + 1; }
+    const T = Object.assign({}, TEMPLATES[S.template], { header: S.headerColor });
+    const F = S.font, START_H = S.startHour, END_H = S.endHour;
+    const nDays = S.showSat ? 6 : 5;
     const subjects = getRows();
-    const colorOf = {};
     const items = [[], [], [], [], [], []];
     subjects.forEach((s, i) => {
-      colorOf[i] = COLORS[i % COLORS.length];
-      parseMeetings(s.meetings).forEach(m => items[m.day].push({ ...m, s, color: colorOf[i] }));
+      const color = T.palette[i % T.palette.length];
+      parseMeetings(s.meetings).forEach(m => { if (m.day < nDays) items[m.day].push({ ...m, s, color }); });
     });
     items.forEach(layoutDay);
 
     const cv = $('canvas'), ctx = cv.getContext('2d');
-    const W = 1400, timeW = 130, headH = 50, rowH = 80, titleH = 90, footH = 50;
+    // output pixel size
+    let pxW = 1400, pxH = 0;
+    if (S.size === 'custom') { pxW = Math.max(400, Math.min(6000, S.customW)); pxH = Math.max(400, Math.min(6000, S.customH)); }
+    else if (S.size !== 'auto') { const p = S.size.split('x'); pxW = +p[0]; pxH = +p[1]; }
+    const portrait = pxH > 0 && pxH > pxW;
+    const LW = portrait ? 900 : 1400;           // logical width we design for
+    const k = pxW / LW;                           // scale to real pixels
+    const fk = portrait ? 0.85 : 1;               // font factor
+    const fs = n => Math.round(n * fk) + 'px ';
+    const timeW = portrait ? 90 : 130, headH = 50, footH = 50;
+    const W = LW, x0 = 10;
     const rows = END_H - START_H;
-    const H = titleH + headH + rows * rowH + footH;
-    cv.width = W; cv.height = H;
-    const colW = (W - timeW - 20) / 6, x0 = 10, y0 = titleH;
+    let titleH = 90, rowH = 80, H;
+    if (pxH > 0) {
+      H = pxH / k;
+      if (S.safeTop) titleH += Math.round(H * 0.12);
+      rowH = (H - titleH - headH - footH) / rows;
+    } else {
+      H = titleH + headH + rows * rowH + footH;
+    }
+    cv.width = Math.round(pxW); cv.height = Math.round(H * k);
+    ctx.setTransform(k, 0, 0, k, 0, 0);
+    const colW = (W - timeW - 20) / nDays, y0 = titleH;
+    const tTop = titleH - 90; // extra top offset
 
-    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = T.bg; ctx.fillRect(0, 0, W, H);
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#111827'; ctx.font = 'bold 34px Arial';
-    ctx.fillText($('title').value || 'Timetable', W / 2, 32);
-    ctx.font = '18px Arial'; ctx.fillStyle = '#4b5563';
-    ctx.fillText('Weekly Class Schedule', W / 2, 62);
+    ctx.fillStyle = T.text; ctx.font = 'bold ' + fs(34) + F;
+    ctx.fillText($('title').value || 'Timetable', W / 2, tTop + 32);
+    ctx.font = fs(18) + F; ctx.fillStyle = T.sub;
+    ctx.fillText(S.subtitle, W / 2, tTop + 62);
 
-    // header
-    ctx.fillStyle = '#1e3a8a'; ctx.fillRect(x0, y0, W - 20, headH);
-    ctx.fillStyle = '#fff'; ctx.font = 'bold 18px Arial';
+    ctx.fillStyle = T.header; ctx.fillRect(x0, y0, W - 20, headH);
+    ctx.fillStyle = T.headerText; ctx.font = 'bold ' + fs(18) + F;
     ctx.fillText('TIME', x0 + timeW / 2, y0 + headH / 2);
-    DAYS.forEach((d, i) => ctx.fillText(d.toUpperCase(), x0 + timeW + colW * i + colW / 2, y0 + headH / 2));
+    DAYS.slice(0, nDays).forEach((d, i) => ctx.fillText(d.toUpperCase(), x0 + timeW + colW * i + colW / 2, y0 + headH / 2));
 
-    // time rows
     const gy = y0 + headH;
     for (let r = 0; r < rows; r++) {
       const h = START_H + r, y = gy + r * rowH;
-      const lunch = h === 12;
-      ctx.fillStyle = lunch ? '#fef3c7' : (r % 2 ? '#f9fafb' : '#fff');
+      ctx.fillStyle = (S.showLunch && h === 12) ? T.lunchBg : (r % 2 ? T.rowB : T.rowA);
       ctx.fillRect(x0, y, W - 20, rowH);
-      ctx.fillStyle = '#374151'; ctx.font = 'bold 15px Arial';
+      ctx.fillStyle = T.text; ctx.font = 'bold ' + fs(15) + F;
       ctx.fillText(fmt(h) + ' - ' + fmt(h + 1), x0 + timeW / 2, y + rowH / 2);
     }
-    // lunch label
-    const ly = gy + (12 - START_H) * rowH;
-    ctx.fillStyle = 'rgba(180,83,9,.35)'; ctx.font = 'bold 28px Arial';
-    ctx.fillText('L U N C H   B R E A K', x0 + timeW + (colW * 6) / 2, ly + rowH / 2);
+    if (S.showLunch && START_H <= 12 && END_H >= 13) {
+      const ly = gy + (12 - START_H) * rowH;
+      ctx.fillStyle = T.lunchText; ctx.font = 'bold ' + fs(28) + F;
+      ctx.fillText('L U N C H   B R E A K', x0 + timeW + (colW * nDays) / 2, ly + rowH / 2);
+    }
 
-    // grid lines
-    ctx.strokeStyle = '#9ca3af'; ctx.lineWidth = 1;
+    ctx.strokeStyle = T.grid; ctx.lineWidth = 1;
     for (let r = 0; r <= rows; r++) { ctx.beginPath(); ctx.moveTo(x0, gy + r * rowH); ctx.lineTo(x0 + W - 20, gy + r * rowH); ctx.stroke(); }
-    for (let c = 0; c <= 6; c++) { const x = x0 + timeW + colW * c; ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, gy + rows * rowH); ctx.stroke(); }
+    for (let c = 0; c <= nDays; c++) { const x = x0 + timeW + colW * c; ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, gy + rows * rowH); ctx.stroke(); }
     ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0, gy + rows * rowH); ctx.stroke();
     ctx.strokeRect(x0, y0, W - 20, headH + rows * rowH);
 
-    // class blocks
     items.forEach((list, d) => list.forEach(it => {
       const s = Math.max(it.start, START_H), e = Math.min(it.end, END_H);
       if (e <= s) return;
@@ -344,22 +469,22 @@
       const y = gy + (s - START_H) * rowH + 2;
       const h = (e - s) * rowH - 4;
       ctx.fillStyle = it.color; ctx.fillRect(x, y, w - 4, h);
-      ctx.strokeStyle = '#374151'; ctx.lineWidth = 1.5; ctx.strokeRect(x, y, w - 4, h);
+      ctx.strokeStyle = T.grid; ctx.lineWidth = 1.5; ctx.strokeRect(x, y, w - 4, h);
       ctx.save(); ctx.beginPath(); ctx.rect(x, y, w - 4, h); ctx.clip();
-      ctx.fillStyle = '#111827'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      ctx.fillStyle = T.blockText || '#111827'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
       const lines = [];
-      ctx.font = 'bold 16px Arial'; wrapText(ctx, it.s.code, w - 12).forEach(l => lines.push({ t: l, f: 'bold 16px Arial' }));
-      if (it.s.room) { ctx.font = '13px Arial'; wrapText(ctx, it.s.room, w - 12).forEach(l => lines.push({ t: l, f: '13px Arial' })); }
-      if (it.s.teacher) { ctx.font = '13px Arial'; wrapText(ctx, it.s.teacher, w - 12).forEach(l => lines.push({ t: l, f: '13px Arial' })); }
-      lines.push({ t: fmt(it.start) + '-' + fmt(it.end), f: 'italic 12px Arial' });
+      const add = (txt, f) => { ctx.font = f; wrapText(ctx, txt, w - 12).forEach(l => lines.push({ t: l, f })); };
+      add(it.s.code, 'bold ' + fs(16) + F);
+      if (it.s.room) add(it.s.room, fs(13) + F);
+      if (S.showTeacher && it.s.teacher) add(it.s.teacher, fs(13) + F);
+      if (S.showTimes) lines.push({ t: fmt(it.start) + '-' + fmt(it.end), f: 'italic ' + fs(12) + F });
       let ty = y + 6;
       lines.forEach(l => { ctx.font = l.f; ctx.fillText(l.t, x + (w - 4) / 2, ty); ty += 17; });
       ctx.restore();
     }));
 
-    // footer
     ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
-    ctx.fillStyle = '#111827'; ctx.font = 'bold 16px Arial';
+    ctx.fillStyle = T.text; ctx.font = 'bold ' + fs(16) + F;
     const adv = $('adviser').value.trim();
     ctx.fillText('Class Adviser: ' + (adv || '____________________'), x0 + 4, H - footH / 2 + 4);
     ctx.textBaseline = 'alphabetic';
@@ -387,6 +512,7 @@
   $('addBtn').onclick = () => addRow();
   $('genBtn').onclick = generate;
   $('dlBtn').onclick = download;
+  initSettings();
   addRow();
 })();
 </script>
