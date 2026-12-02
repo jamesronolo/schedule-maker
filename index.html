@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Timetable Maker – Weekly Class Schedule to JPG</title>
+<meta name="description" content="Upload a class schedule photo, review the subjects, and download a clean weekly timetable as a JPG. Runs fully in your browser.">
+<meta name="theme-color" content="#0b1020">
+<meta property="og:title" content="Timetable Maker">
+<meta property="og:description" content="Turn a class schedule photo into a weekly timetable JPG. Private, in-browser.">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%237c5cff'/%3E%3Cpath d='M14 24h36M22 14v8M42 14v8M16 20h32v30H16z' stroke='white' stroke-width='4' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+  :root { --bg:#f4f6fb; --card:#fff; --ink:#1f2937; --muted:#6b7280; --accent:#2563eb; --line:#e5e7eb; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+  header { background:var(--accent); color:#fff; padding:16px 24px; }
+  header h1 { margin:0; font-size:1.4rem; }
+  header p { margin:4px 0 0; opacity:.85; font-size:.9rem; }
+  main { max-width:1100px; margin:20px auto; padding:0 16px; display:grid; gap:16px; }
+  section { background:var(--card); border-radius:10px; padding:16px 18px; box-shadow:0 1px 3px rgba(0,0,0,.08); }
+  h2 { margin:0 0 10px; font-size:1.05rem; }
+  button { background:var(--accent); color:#fff; border:0; padding:8px 14px; border-radius:6px; cursor:pointer; font-size:.9rem; }
+  button.secondary { background:#e5e7eb; color:var(--ink); }
+  button.danger { background:#ef4444; padding:4px 9px; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+  input[type=text] { padding:6px 8px; border:1px solid var(--line); border-radius:6px; font-size:.9rem; width:100%; }
+  label { font-size:.85rem; color:var(--muted); display:flex; flex-direction:column; gap:3px; flex:1; min-width:180px; }
+  table { width:100%; border-collapse:collapse; font-size:.9rem; }
+  th { text-align:left; font-size:.8rem; color:var(--muted); padding:4px; }
+  td { padding:3px; }
+  #status { font-size:.85rem; color:var(--muted); }
+  #preview { max-width:260px; max-height:180px; border-radius:6px; display:none; border:1px solid var(--line); }
+  #canvasWrap { overflow:auto; }
+  canvas { max-width:100%; height:auto; border:1px solid var(--line); border-radius:6px; }
+  .hint { font-size:.8rem; color:var(--muted); margin-top:8px; }
+  progress { width:200px; }
+  /* ---- Sleek theme overrides ---- */
+  :root { --bg:#0b1020; --card:rgba(255,255,255,.06); --ink:#e6e9f5; --muted:#98a2c3; --accent:#7c5cff; --accent2:#22d3ee; --line:rgba(255,255,255,.12); }
+  body { background:radial-gradient(1200px 600px at 10% -10%, #2a1f6b 0%, transparent 60%), radial-gradient(1000px 500px at 100% 0%, #0e4a5c 0%, transparent 55%), var(--bg); background-attachment:fixed; min-height:100vh; letter-spacing:.01em; }
+  header { background:transparent; text-align:center; padding:40px 24px 10px; }
+  header h1 { font-size:2.2rem; font-weight:800; letter-spacing:-.02em; background:linear-gradient(90deg,#fff,var(--accent2) 60%,var(--accent)); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  header p { color:var(--muted); opacity:1; font-size:1rem; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:22px 24px; backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px); box-shadow:0 10px 40px rgba(0,0,0,.35); }
+  h2 { font-size:.85rem; text-transform:uppercase; letter-spacing:.12em; color:var(--accent2); margin-bottom:14px; }
+  button { background:linear-gradient(135deg,var(--accent),#4f7bff); border-radius:10px; padding:10px 18px; font-weight:600; transition:transform .15s, box-shadow .15s, filter .15s; box-shadow:0 4px 14px rgba(124,92,255,.35); }
+  button:hover:not(:disabled) { transform:translateY(-1px); filter:brightness(1.1); box-shadow:0 8px 22px rgba(124,92,255,.5); }
+  button.secondary { background:rgba(255,255,255,.1); color:var(--ink); box-shadow:none; border:1px solid var(--line); }
+  button.danger { background:rgba(239,68,68,.18); color:#fca5a5; border:1px solid rgba(239,68,68,.35); box-shadow:none; padding:6px 10px; }
+  input[type=text] { background:rgba(255,255,255,.07); border:1px solid var(--line); color:var(--ink); border-radius:10px; padding:9px 11px; outline:none; transition:border-color .15s, box-shadow .15s; }
+  input[type=text]:focus { border-color:var(--accent); box-shadow:0 0 0 3px rgba(124,92,255,.25); }
+  input[type=text]::placeholder { color:#6b7497; }
+  input[type=file] { color:var(--muted); font-size:.9rem; }
+  input[type=file]::file-selector-button { background:rgba(255,255,255,.1); color:var(--ink); border:1px solid var(--line); border-radius:8px; padding:8px 12px; margin-right:10px; cursor:pointer; }
+  th { text-transform:uppercase; letter-spacing:.08em; font-size:.7rem; }
+  td { padding:4px; }
+  code { background:rgba(255,255,255,.1); padding:1px 6px; border-radius:6px; color:var(--accent2); }
+  progress { accent-color:var(--accent2); }
+  #preview { border-color:var(--line); }
+  canvas { border:1px solid var(--line); border-radius:12px; box-shadow:0 8px 30px rgba(0,0,0,.4); }
+  main { margin-bottom:40px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Timetable Maker</h1>
+  <p>Upload a class schedule photo, review the subjects, download a weekly timetable as JPG.</p>
+</header>
+<main>
+  <section>
+    <h2>1. Upload schedule image</h2>
+    <div class="row">
+      <input type="file" id="file" accept="image/png,image/jpeg">
+      <button id="readBtn" disabled>Read image</button>
+      <button id="sampleBtn" class="secondary">Load sample</button>
+      <progress id="prog" max="1" value="0" style="display:none"></progress>
+      <span id="status"></span>
+    </div>
+    <div style="margin-top:10px"><img id="preview" alt="Preview"></div>
+  </section>
+
+  <section>
+    <h2>2. Review subjects</h2>
+    <table>
+      <thead><tr><th style="width:12%">Code</th><th style="width:20%">Room</th><th style="width:20%">Teacher</th><th>Meetings</th><th style="width:60px"></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <div class="row" style="margin-top:8px"><button id="addBtn" class="secondary">+ Add subject</button></div>
+    <p class="hint">Meeting format: <code>M 8:00-10:00 AM, TH 1:00-2:00 PM</code>. Days: M, T, W, TH, F, SAT (combined like <code>MW</code> also works).
+      Times without AM/PM: 1–6 are PM, 7–11 are AM. Use <code>NN</code> for noon.</p>
+  </section>
+
+  <section>
+    <h2>3. Generate</h2>
+    <div class="row">
+      <label>Section title<input type="text" id="title" value="BEED 1"></label>
+      <label>Class adviser<input type="text" id="adviser" placeholder="Adviser name"></label>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button id="genBtn">Generate timetable</button>
+      <button id="dlBtn" disabled>Download JPG</button>
+    </div>
+    <div id="canvasWrap" style="margin-top:12px"><canvas id="canvas" width="1400" height="900"></canvas></div>
+  </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script>
+(function () {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const DAY_KEYS = ['M', 'T', 'W', 'TH', 'F', 'SAT'];
+  const START_H = 8, END_H = 17;
+  const COLORS = ['#fca5a5','#fdba74','#fde047','#86efac','#5eead4','#93c5fd','#c4b5fd','#f9a8d4','#bef264','#a5b4fc','#fcd34d','#67e8f9'];
+
+  const SAMPLE = [
+    { code:'GE 1',   room:'Room 101', teacher:'Instructor A', meetings:'M 8:00-9:30 AM, TH 8:00-9:30 AM' },
+    { code:'GE 2',   room:'Room 102', teacher:'Instructor B', meetings:'M 10:00-11:30 AM, TH 10:00-11:30 AM' },
+    { code:'EDUC 1', room:'Room 103', teacher:'Instructor C', meetings:'T 8:00-11:00 AM' },
+    { code:'EDUC 2', room:'Room 103', teacher:'Instructor D', meetings:'W 8:00-11:00 AM' },
+    { code:'BEED 1', room:'Room 104', teacher:'Instructor E', meetings:'M 1:00-2:30 PM, TH 1:00-2:30 PM' },
+    { code:'MATH 1', room:'Room 105', teacher:'Instructor F', meetings:'T 1:00-4:00 PM' },
+    { code:'PE 1',   room:'Gym',      teacher:'Instructor G', meetings:'F 8:00-10:00 AM' },
+    { code:'NSTP 1', room:'Field',    teacher:'Instructor H', meetings:'SAT 8:00-11:00 AM' },
+    { code:'FIL 1',  room:'Room 106', teacher:'Instructor I', meetings:'W 1:00-4:00 PM' },
+    { code:'ENG 1',  room:'Room 107', teacher:'Instructor J', meetings:'F 1:00-4:00 PM' }
+  ];
+
+  let imageFile = null;
+
+  /* ---------- Parsing ---------- */
+  function to24(h, m, suffix) {
+    if (suffix === 'AM') { if (h === 12) h = 0; }
+    else if (suffix === 'PM') { if (h !== 12) h += 12; }
+    else { if (h >= 1 && h <= 6) h += 12; } // 7-11 AM, 12 stays noon
+    return h + m / 60;
+  }
+  function parseTimePart(s) {
+    s = s.trim().toUpperCase();
+    if (s === 'NN') return { h: 12, m: 0, noon: true };
+    const mt = s.match(/^(\d{1,2})(?::(\d{2}))?$/);
+    return mt ? { h: +mt[1], m: +(mt[2] || 0) } : null;
+  }
+  function parseDays(str) {
+    const out = [];
+    const re = /SAT|TH|M|T|W|F|S/g;
+    let m;
+    str = str.toUpperCase().replace(/[^A-Z]/g, '');
+    while ((m = re.exec(str))) {
+      const idx = DAY_KEYS.indexOf(m[0] === 'S' ? 'SAT' : m[0]);
+      if (idx >= 0 && !out.includes(idx)) out.push(idx);
+    }
+    return out;
+  }
+  // "M 8:00-10:00 AM, TH 1:00-2:00 PM" -> [{day,start,end}]
+  function parseMeetings(text) {
+    const res = [];
+    String(text || '').split(/[,;\n]/).forEach(chunk => {
+      const m = chunk.trim().match(/^([A-Za-z]+)\s+([\dNn:]+)\s*(?:-|–|to)\s*([\dNn:]+)\s*(AM|PM|am|pm|A\.M\.|P\.M\.)?$/);
+      if (!m) return;
+      const days = parseDays(m[1]);
+      const a = parseTimePart(m[2]), b = parseTimePart(m[3]);
+      if (!days.length || !a || !b) return;
+      const suf = m[4] ? m[4].replace(/\./g, '').toUpperCase() : null;
+      let start, end;
+      if (suf) {
+        end = to24(b.h, b.m, suf);
+        start = to24(a.h, a.m, suf);
+        if (start >= end) start -= 12;
+      } else {
+        start = to24(a.h, a.m, null);
+        end = to24(b.h, b.m, null);
+        if (start >= end) start -= 12;
+      }
+      if (end <= start) return;
+      days.forEach(d => res.push({ day: d, start, end }));
+    });
+    return res;
+  }
+  function fmt(t) {
+    let h = Math.floor(t), m = Math.round((t - h) * 60);
+    const suf = h >= 12 ? 'PM' : 'AM';
+    h = h % 12 || 12;
+    return h + ':' + String(m).padStart(2, '0') + ' ' + suf;
+  }
+
+  /* ---------- Table UI ---------- */
+  function addRow(d) {
+    d = d || { code:'', room:'', teacher:'', meetings:'' };
+    const tr = document.createElement('tr');
+    ['code', 'room', 'teacher', 'meetings'].forEach(k => {
+      const td = document.createElement('td');
+      const inp = document.createElement('input');
+      inp.type = 'text'; inp.value = d[k] || ''; inp.dataset.k = k;
+      td.appendChild(inp); tr.appendChild(td);
+    });
+    const td = document.createElement('td');
+    const del = document.createElement('button');
+    del.className = 'danger'; del.textContent = '✕'; del.title = 'Remove';
+    del.onclick = () => tr.remove();
+    td.appendChild(del); tr.appendChild(td);
+    $('rows').appendChild(tr);
+  }
+  function setRows(list) { $('rows').innerHTML = ''; list.forEach(addRow); }
+  function getRows() {
+    return [...$('rows').children].map(tr => {
+      const o = {};
+      tr.querySelectorAll('input').forEach(i => o[i.dataset.k] = i.value.trim());
+      return o;
+    }).filter(o => o.code || o.meetings);
+  }
+
+  /* ---------- OCR ---------- */
+  function rowsFromOcr(text) {
+    const out = [];
+    const timeRe = /(\d{1,2}(?::\d{2})?)\s*[-–—]\s*(\d{1,2}(?::\d{2})?|NN)\s*(AM|PM)?/i;
+    text.split(/\r?\n/).forEach(line => {
+      line = line.trim();
+      if (!line) return;
+      const t = line.match(timeRe);
+      if (!t) return;
+      const dayM = line.match(/\b(SAT|TH|MW|MWF|TTH|M|T|W|F)\b/i);
+      if (!dayM) return;
+      const code = line.match(/\b([A-Z]{2,6}\s?\d{1,3}[A-Z]?)\b/);
+      const room = line.match(/\b(?:RM|ROOM)\s?\.?\s?([A-Z0-9-]+)/i);
+      out.push({
+        code: code ? code[1] : '',
+        room: room ? 'Room ' + room[1] : '',
+        teacher: '',
+        meetings: dayM[1].toUpperCase() + ' ' + t[1] + '-' + t[2] + (t[3] ? ' ' + t[3].toUpperCase() : '')
+      });
+    });
+    return out;
+  }
+  async function readImage() {
+    if (!imageFile) return;
+    if (typeof Tesseract === 'undefined') { $('status').textContent = 'OCR library failed to load (check internet).'; return; }
+    $('readBtn').disabled = true;
+    $('prog').style.display = 'inline-block'; $('prog').value = 0;
+    $('status').textContent = 'Reading image…';
+    try {
+      const { data } = await Tesseract.recognize(imageFile, 'eng', {
+        logger: m => { if (m.progress != null) { $('prog').value = m.progress; $('status').textContent = m.status + '…'; } }
+      });
+      const rows = rowsFromOcr(data.text);
+      if (rows.length) { setRows(rows); $('status').textContent = 'Found ' + rows.length + ' entries. Please review and correct.'; }
+      else { $('status').textContent = 'Could not detect classes. Add them manually below.'; if (!getRows().length) addRow(); }
+    } catch (e) {
+      $('status').textContent = 'OCR failed: ' + e.message;
+    } finally {
+      $('readBtn').disabled = false; $('prog').style.display = 'none';
+    }
+  }
+
+  /* ---------- Canvas drawing ---------- */
+  function layoutDay(items) {
+    // assign columns to overlapping items
+    items.sort((a, b) => a.start - b.start || a.end - b.end);
+    let cluster = [], clusterEnd = -1;
+    const flush = () => {
+      const cols = [];
+      cluster.forEach(it => {
+        let c = cols.findIndex(e => e <= it.start);
+        if (c < 0) { c = cols.length; cols.push(0); }
+        cols[c] = it.end; it.col = c;
+      });
+      cluster.forEach(it => it.cols = cols.length);
+    };
+    items.forEach(it => {
+      if (cluster.length && it.start >= clusterEnd) { flush(); cluster = []; clusterEnd = -1; }
+      cluster.push(it); clusterEnd = Math.max(clusterEnd, it.end);
+    });
+    if (cluster.length) flush();
+  }
+  function wrapText(ctx, text, maxW) {
+    const words = String(text).split(/\s+/), lines = []; let cur = '';
+    words.forEach(w => {
+      const test = cur ? cur + ' ' + w : w;
+      if (ctx.measureText(test).width > maxW && cur) { lines.push(cur); cur = w; } else cur = test;
+    });
+    if (cur) lines.push(cur);
+    return lines;
+  }
+  function generate() {
+    const subjects = getRows();
+    const colorOf = {};
+    const items = [[], [], [], [], [], []];
+    subjects.forEach((s, i) => {
+      colorOf[i] = COLORS[i % COLORS.length];
+      parseMeetings(s.meetings).forEach(m => items[m.day].push({ ...m, s, color: colorOf[i] }));
+    });
+    items.forEach(layoutDay);
+
+    const cv = $('canvas'), ctx = cv.getContext('2d');
+    const W = 1400, timeW = 130, headH = 50, rowH = 80, titleH = 90, footH = 50;
+    const rows = END_H - START_H;
+    const H = titleH + headH + rows * rowH + footH;
+    cv.width = W; cv.height = H;
+    const colW = (W - timeW - 20) / 6, x0 = 10, y0 = titleH;
+
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#111827'; ctx.font = 'bold 34px Arial';
+    ctx.fillText($('title').value || 'Timetable', W / 2, 32);
+    ctx.font = '18px Arial'; ctx.fillStyle = '#4b5563';
+    ctx.fillText('Weekly Class Schedule', W / 2, 62);
+
+    // header
+    ctx.fillStyle = '#1e3a8a'; ctx.fillRect(x0, y0, W - 20, headH);
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 18px Arial';
+    ctx.fillText('TIME', x0 + timeW / 2, y0 + headH / 2);
+    DAYS.forEach((d, i) => ctx.fillText(d.toUpperCase(), x0 + timeW + colW * i + colW / 2, y0 + headH / 2));
+
+    // time rows
+    const gy = y0 + headH;
+    for (let r = 0; r < rows; r++) {
+      const h = START_H + r, y = gy + r * rowH;
+      const lunch = h === 12;
+      ctx.fillStyle = lunch ? '#fef3c7' : (r % 2 ? '#f9fafb' : '#fff');
+      ctx.fillRect(x0, y, W - 20, rowH);
+      ctx.fillStyle = '#374151'; ctx.font = 'bold 15px Arial';
+      ctx.fillText(fmt(h) + ' - ' + fmt(h + 1), x0 + timeW / 2, y + rowH / 2);
+    }
+    // lunch label
+    const ly = gy + (12 - START_H) * rowH;
+    ctx.fillStyle = 'rgba(180,83,9,.35)'; ctx.font = 'bold 28px Arial';
+    ctx.fillText('L U N C H   B R E A K', x0 + timeW + (colW * 6) / 2, ly + rowH / 2);
+
+    // grid lines
+    ctx.strokeStyle = '#9ca3af'; ctx.lineWidth = 1;
+    for (let r = 0; r <= rows; r++) { ctx.beginPath(); ctx.moveTo(x0, gy + r * rowH); ctx.lineTo(x0 + W - 20, gy + r * rowH); ctx.stroke(); }
+    for (let c = 0; c <= 6; c++) { const x = x0 + timeW + colW * c; ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, gy + rows * rowH); ctx.stroke(); }
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0, gy + rows * rowH); ctx.stroke();
+    ctx.strokeRect(x0, y0, W - 20, headH + rows * rowH);
+
+    // class blocks
+    items.forEach((list, d) => list.forEach(it => {
+      const s = Math.max(it.start, START_H), e = Math.min(it.end, END_H);
+      if (e <= s) return;
+      const w = colW / it.cols;
+      const x = x0 + timeW + colW * d + w * it.col + 2;
+      const y = gy + (s - START_H) * rowH + 2;
+      const h = (e - s) * rowH - 4;
+      ctx.fillStyle = it.color; ctx.fillRect(x, y, w - 4, h);
+      ctx.strokeStyle = '#374151'; ctx.lineWidth = 1.5; ctx.strokeRect(x, y, w - 4, h);
+      ctx.save(); ctx.beginPath(); ctx.rect(x, y, w - 4, h); ctx.clip();
+      ctx.fillStyle = '#111827'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      const lines = [];
+      ctx.font = 'bold 16px Arial'; wrapText(ctx, it.s.code, w - 12).forEach(l => lines.push({ t: l, f: 'bold 16px Arial' }));
+      if (it.s.room) { ctx.font = '13px Arial'; wrapText(ctx, it.s.room, w - 12).forEach(l => lines.push({ t: l, f: '13px Arial' })); }
+      if (it.s.teacher) { ctx.font = '13px Arial'; wrapText(ctx, it.s.teacher, w - 12).forEach(l => lines.push({ t: l, f: '13px Arial' })); }
+      lines.push({ t: fmt(it.start) + '-' + fmt(it.end), f: 'italic 12px Arial' });
+      let ty = y + 6;
+      lines.forEach(l => { ctx.font = l.f; ctx.fillText(l.t, x + (w - 4) / 2, ty); ty += 17; });
+      ctx.restore();
+    }));
+
+    // footer
+    ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+    ctx.fillStyle = '#111827'; ctx.font = 'bold 16px Arial';
+    const adv = $('adviser').value.trim();
+    ctx.fillText('Class Adviser: ' + (adv || '____________________'), x0 + 4, H - footH / 2 + 4);
+    ctx.textBaseline = 'alphabetic';
+    $('dlBtn').disabled = false;
+  }
+  function download() {
+    $('canvas').toBlob(blob => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = (($('title').value || 'timetable').replace(/[^\w-]+/g, '_')) + '.jpg';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    }, 'image/jpeg', 0.95);
+  }
+
+  /* ---------- Wiring ---------- */
+  $('file').addEventListener('change', e => {
+    imageFile = e.target.files[0] || null;
+    $('readBtn').disabled = !imageFile;
+    const p = $('preview');
+    if (imageFile) { p.src = URL.createObjectURL(imageFile); p.style.display = 'block'; } else p.style.display = 'none';
+  });
+  $('readBtn').onclick = readImage;
+  $('sampleBtn').onclick = () => { setRows(SAMPLE); $('title').value = 'BEED 1'; generate(); $('status').textContent = 'Sample loaded.'; };
+  $('addBtn').onclick = () => addRow();
+  $('genBtn').onclick = generate;
+  $('dlBtn').onclick = download;
+  addRow();
+})();
+</script>
+</body>
+</html>
