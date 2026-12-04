@@ -69,6 +69,14 @@
   input[type=color] { width:100%; height:38px; padding:2px; border:1px solid var(--line); border-radius:10px; background:rgba(255,255,255,.07); cursor:pointer; }
   input[type=color].rowColor { width:44px; height:34px; }
   label.chk { flex-direction:row; align-items:center; gap:8px; min-width:0; flex:none; color:var(--ink); }
+  .dropzone { border:2px dashed var(--line); border-radius:14px; padding:18px; display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between; background:rgba(255,255,255,.03); transition:border-color .15s, background .15s; }
+  .dropzone.over { border-color:var(--accent2); background:rgba(34,211,238,.08); }
+  #previewWrap { position:relative; display:none; width:fit-content; margin-top:12px; }
+  #previewWrap #preview { display:block; max-width:280px; max-height:220px; border-radius:10px; border:1px solid var(--line); }
+  #canvasBox { position:relative; display:inline-block; max-width:100%; }
+  .xBtn { position:absolute; top:-10px; right:-10px; z-index:2; width:30px; height:30px; padding:0; border-radius:999px; background:#ef4444; color:#fff; border:2px solid #0b1020; font-size:14px; font-weight:700; line-height:1; display:flex; align-items:center; justify-content:center; box-shadow:0 4px 12px rgba(0,0,0,.45); }
+  .xBtn:hover { background:#dc2626; transform:scale(1.08); }
+  #clearCanvasBtn { top:10px; right:10px; }
 </style>
 </head>
 <body>
@@ -79,19 +87,27 @@
 <main>
   <section>
     <h2>1. Upload schedule image</h2>
-    <div class="row">
-      <input type="file" id="file" accept="image/png,image/jpeg">
-      <progress id="prog" max="1" value="0" style="display:none"></progress>
-      <span id="status"></span>
+    <div id="dropzone" class="dropzone">
+      <div class="row">
+        <input type="file" id="file" accept="image/png,image/jpeg,image/webp">
+        <button id="rescanBtn" class="secondary" type="button" style="display:none">Re-scan photo</button>
+      </div>
+      <div class="row">
+        <progress id="prog" max="1" value="0" style="display:none"></progress>
+        <span id="status">Choose or drop a schedule photo — it reads and generates your timetable automatically.</span>
+      </div>
     </div>
-    <div style="margin-top:10px"><img id="preview" alt="Preview"></div>
+    <div id="previewWrap">
+      <img id="preview" alt="Preview">
+      <button id="removeImgBtn" class="xBtn" type="button" title="Remove uploaded image" aria-label="Remove uploaded image">✕</button>
+    </div>
     <details id="rawBox" style="display:none;margin-top:10px"><summary class="hint">Show what the OCR read</summary><pre id="rawText" style="white-space:pre-wrap;font-size:.75rem;color:var(--muted);max-height:240px;overflow:auto"></pre></details>
   </section>
 
   <section>
     <h2>2. Review subjects</h2>
     <table>
-      <thead><tr><th style="width:14%">Code</th><th style="width:18%">Room</th><th style="width:18%">Teacher</th><th>Meetings</th><th style="width:54px">Color</th><th style="width:52px"></th></tr></thead>
+      <thead><tr><th style="width:14%">Code</th><th style="width:18%">Room</th><th style="width:18%">Teacher (Surname)</th><th>Meetings</th><th style="width:54px">Color</th><th style="width:52px"></th></tr></thead>
       <tbody id="rows"></tbody>
     </table>
     <div class="row" style="margin-top:8px">
@@ -163,7 +179,12 @@
       <button type="button" class="secondary" data-act="screen">📱 Fit my phone screen</button>
       <span id="sizeInfo" class="hint" style="margin:0"></span>
     </div>
-    <div id="canvasWrap" style="margin-top:12px"><canvas id="canvas" width="1400" height="900"></canvas></div>
+    <div id="canvasWrap" style="margin-top:12px">
+      <div id="canvasBox">
+        <button id="clearCanvasBtn" class="xBtn" type="button" title="Remove generated timetable" aria-label="Remove generated timetable">✕</button>
+        <canvas id="canvas" width="1400" height="900"></canvas>
+      </div>
+    </div>
   </section>
 </main>
 
@@ -178,16 +199,16 @@
   const COLORS = ['#fca5a5','#fdba74','#fde047','#86efac','#5eead4','#93c5fd','#c4b5fd','#f9a8d4','#bef264','#a5b4fc','#fcd34d','#67e8f9'];
 
   const SAMPLE = [
-    { code:'GE 1',   room:'Room 101', teacher:'Instructor A', meetings:'M 8:00-9:30 AM, TH 8:00-9:30 AM' },
-    { code:'GE 2',   room:'Room 102', teacher:'Instructor B', meetings:'M 10:00-11:30 AM, TH 10:00-11:30 AM' },
-    { code:'EDUC 1', room:'Room 103', teacher:'Instructor C', meetings:'T 8:00-11:00 AM' },
-    { code:'EDUC 2', room:'Room 103', teacher:'Instructor D', meetings:'W 8:00-11:00 AM' },
-    { code:'BEED 1', room:'Room 104', teacher:'Instructor E', meetings:'M 1:00-2:30 PM, TH 1:00-2:30 PM' },
-    { code:'MATH 1', room:'Room 105', teacher:'Instructor F', meetings:'T 1:00-4:00 PM' },
-    { code:'PE 1',   room:'Gym',      teacher:'Instructor G', meetings:'F 8:00-10:00 AM' },
-    { code:'NSTP 1', room:'Field',    teacher:'Instructor H', meetings:'SAT 8:00-11:00 AM' },
-    { code:'FIL 1',  room:'Room 106', teacher:'Instructor I', meetings:'W 1:00-4:00 PM' },
-    { code:'ENG 1',  room:'Room 107', teacher:'Instructor J', meetings:'F 1:00-4:00 PM' }
+    { code:'GE 1',   room:'Room 101', teacher:'Salmardus', meetings:'M 8:00-9:30 AM, TH 8:00-9:30 AM' },
+    { code:'GE 2',   room:'Room 102', teacher:'Namoc',     meetings:'M 10:00-11:30 AM, TH 10:00-11:30 AM' },
+    { code:'EDUC 1', room:'Room 103', teacher:'Muring',    meetings:'T 8:00-11:00 AM' },
+    { code:'EDUC 2', room:'Room 103', teacher:'Taneo',     meetings:'W 8:00-11:00 AM' },
+    { code:'BEED 1', room:'Room 104', teacher:'Sumampong', meetings:'M 1:00-2:30 PM, TH 1:00-2:30 PM' },
+    { code:'MATH 1', room:'Room 105', teacher:'Cilo',      meetings:'T 1:00-4:00 PM' },
+    { code:'PE 1',   room:'Gym',      teacher:'Torreon',   meetings:'F 8:00-10:00 AM' },
+    { code:'NSTP 1', room:'Field',    teacher:'Radasa Jr.',meetings:'SAT 8:00-11:00 AM' },
+    { code:'FIL 1',  room:'Room 106', teacher:'Ebol',      meetings:'W 1:00-4:00 PM' },
+    { code:'ENG 1',  room:'Room 107', teacher:'Santos',    meetings:'F 1:00-4:00 PM' }
   ];
 
   let imageFile = null;
@@ -305,7 +326,12 @@
       const raw = localStorage.getItem(ROWS_STORE);
       if (raw) {
         const list = JSON.parse(raw);
-        if (Array.isArray(list) && list.length) { setRows(list); return true; }
+        if (Array.isArray(list) && list.length) {
+          // upgrade untouched old placeholder rows ("Instructor A".."Instructor J") to surnames
+          const isOldSample = list.length === SAMPLE.length && list.every(r => /^Instructor [A-J]$/.test(r.teacher || ''));
+          setRows(isOldSample ? SAMPLE : list);
+          return true;
+        }
       }
     } catch (e) {}
     return false;
@@ -320,7 +346,7 @@
       inp.type = 'text'; inp.value = d[k] || ''; inp.dataset.k = k;
       if (k === 'code') inp.placeholder = 'e.g. GE 1';
       else if (k === 'room') inp.placeholder = 'Room 101';
-      else if (k === 'teacher') inp.placeholder = 'Instructor';
+      else if (k === 'teacher') inp.placeholder = 'Surname (e.g. Santos)';
       else if (k === 'meetings') inp.placeholder = 'M 8:00-9:30 AM, TH 8:00-9:30 AM';
       inp.addEventListener('change', () => { saveRows(); generate(); });
       td.appendChild(inp); tr.appendChild(td);
@@ -375,11 +401,77 @@
     let cleaned = line
       .replace(new RegExp(TIME_SRC, 'g'), ' ')
       .replace(/\b(?:RM|ROOM|BLDG)\s*\.?\s*[A-Z0-9-]+\b/g, ' ');
-    const matches = cleaned.match(/\b([A-Z]{2,10}\s?-?\s?\d{1,4}[A-Z]?)\b/g) || [];
+    const geMatch = cleaned.match(/^\s*(GEE?\s+[A-Z]{2,10}|ACADEMIC\s+ADVISING)\b/) || cleaned.match(/\b(GEE?\s+[A-Z]{2,10}|ACADEMIC\s+ADVISING)\b/);
+    if (geMatch) return geMatch[1].replace(/\s+/g, ' ');
+    const matches = cleaned.match(/\b([A-Z]{2,10}(?: ?- ?| )?\d{1,4}[A-Z]?)\b/g) || [];
     for (const cand of matches) {
       if (/^(AM|PM|NN|RM|ROOM|NO)\b/.test(cand)) continue;
       if (roomStr && cand.replace(/\s+/g, '') === roomStr.replace(/^Room\s+/i, '').replace(/\s+/g, '')) continue;
-      return cand.replace(/\s*-\s*/, ' ');
+      return cand.replace(/\s*-\s*/, ' ').replace(/\s+/g, ' ');
+    }
+    return '';
+  }
+  function toTitleCase(s) {
+    return String(s || '').toLowerCase().replace(/\b([a-z])/g, m => m.toUpperCase()).replace(/\b(Jr|Sr)\b/g, '$1.').replace(/\.\.+/g, '.');
+  }
+  function extractSurname(name) {
+    const raw = String(name || '').trim().replace(/^[^A-Za-z]+|[^A-Za-z.]+$/g, '');
+    if (!raw) return '';
+    // "Surname, Firstname" format
+    if (raw.includes(',')) {
+      const left = raw.split(',')[0].replace(/^(?:DR|PROF|MR|MS|MRS|ENGR|ATTY|INSTRUCTOR)\.?\s+/i, '').trim();
+      if (left && /[A-Za-z]{2,}/.test(left)) return toTitleCase(left);
+    }
+    const toks = raw.replace(/\./g, '').split(/\s+/).filter(Boolean);
+    if (!toks.length) return '';
+    let suffix = '';
+    if (toks.length > 1 && /^(JR|SR|II|III|IV)$/i.test(toks[toks.length - 1])) {
+      suffix = ' ' + toks.pop().toUpperCase().replace(/^(JR|SR)$/, m => m[0] + m[1].toLowerCase() + '.');
+    }
+    const last = toks[toks.length - 1];
+    if (!last || last.length < 2) return raw;
+    const prev = toks.length > 1 ? toks[toks.length - 2] : '';
+    const compound = /^(DE|DEL|DELA|SAN|STA|LA|LAS|LOS|VAN|VON)$/i.test(prev) ? prev + ' ' + last : last;
+    return toTitleCase(compound) + suffix;
+  }
+  const NON_NAME_RE = /^(AM|PM|NN|RM|ROOM|BLDG|CTE|SAC|GYM|LAB|FIELD|GROUND|FACULTY|SPEECH|BISU|TBA|BEED|BSED|BSIT|MONDAY|TUESDAY|WEDNESDAY|THURSDAY|FRIDAY|SATURDAY|MWF|TTH|SAT|TH|UNIT|UNITS|DAYS|TIME|CODE|TITLE|COURSE)$/;
+  function extractTeacherRaw(line) {
+    const titled = line.match(/\b((?:INSTRUCTOR|PROF|DR|MR|MS|MRS|ENGR)\.?\s+[A-Z][A-Z.\s-]{0,36})/i);
+    if (titled) {
+      const clean = titled[1].replace(/\b(?:RM|ROOM|CTE|LAB)\b.*$/i, '').trim();
+      if (clean) return clean;
+    }
+    const times = [...line.matchAll(new RegExp(TIME_SRC, 'g'))];
+    if (times.length) {
+      const lastT = times[times.length - 1];
+      let tail = line.slice(lastT.index + lastT[0].length);
+      tail = tail.replace(/\b(?:RM|ROOM|BLDG)\s*\.?\s*[A-Z0-9-]+\b/g, ' ')
+        .replace(/\b(?:CTE|SAC|GYM|LAB|SPEECH|GROUND|BISU|FACULTY|AV|AVR)\b(?:\s*\d+[A-Z]?)?/g, ' ')
+        .replace(/\b\d+[A-Z]?\b/g, ' ')
+        .replace(/[^A-Z.\s,-]/g, ' ')
+        .replace(/\s+/g, ' ').trim();
+      const words = tail.split(/\s+/).filter(w => w.replace(/\./g, '').length >= 1 && !NON_NAME_RE.test(w.replace(/\./g, '')));
+      if (words.length >= 2) return words.join(' ');
+      if (words.length === 1 && words[0].replace(/\./g, '').length >= 3) return words[0];
+    }
+    return '';
+  }
+  function extractTeacherSurname(line) {
+    const raw = extractTeacherRaw(line);
+    if (!raw) return '';
+    const words = raw.split(/\s+/);
+    const lastClean = words[words.length - 1].replace(/\./g, '');
+    const checkTok = /^(JR|SR|II|III|IV)$/.test(lastClean) && words.length >= 2 ? words[words.length - 2].replace(/\./g, '') : lastClean;
+    return checkTok.length >= 3 && !NON_NAME_RE.test(checkTok) ? extractSurname(raw) : '';
+  }
+  function extractAdviser(raw) {
+    const lines = String(raw || '').split(/\r?\n/);
+    for (const ln of lines) {
+      const m = ln.match(/(?:CLASS\s+ADVISER|ADVISER)\s*[:\-]?\s*([A-Za-z.,\s-]{3,45})/i);
+      if (m) {
+        const cand = m[1].replace(/_+/g, '').trim();
+        if (cand && /[A-Za-z]{2,}/.test(cand)) return extractSurname(cand);
+      }
     }
     return '';
   }
@@ -426,16 +518,160 @@
       const dOnly = line.match(new RegExp('^(?:.*\\s)?(' + DAY_TOK + ')\\s*$'));
       if (dOnly && parseDays(dOnly[1]).length && !parts.length) pendingDays = dOnly[1];
       if (parts.length) {
-        const code = extractCode(line, roomStr) || ('Subject ' + (out.length + 1));
-        out.push({
-          code,
-          room: roomStr,
-          teacher: '',
-          meetings: parts.join(', ')
-        });
+        const rawCode = extractCode(line, roomStr);
+        const rawT = extractTeacherRaw(line);
+        if (!rawCode && out.length) {
+          const prev = out[out.length - 1];
+          const extra = parts.join(', ');
+          if (!prev.meetings.includes(extra)) prev.meetings += ', ' + extra;
+          if (!prev.room && roomStr) prev.room = roomStr;
+          if (rawT) {
+            prev._rawT = (prev._rawT ? prev._rawT + ' ' : '') + rawT;
+            prev.teacher = extractSurname(prev._rawT) || prev.teacher;
+          }
+        } else {
+          out.push({
+            code: rawCode || ('Subject ' + (out.length + 1)),
+            room: roomStr,
+            _rawT: rawT,
+            teacher: rawT ? extractSurname(rawT) : '',
+            meetings: parts.join(', ')
+          });
+        }
       }
     });
-    return out;
+    // merge rows with the same subject code so multi-day classes share one row & one color
+    const merged = new Map();
+    out.forEach(r => {
+      const clean = { code: r.code, room: r.room, teacher: r.teacher, meetings: r.meetings };
+      const k = clean.code.toUpperCase();
+      if (merged.has(k) && !/^SUBJECT \d+$/.test(k)) {
+        const ex = merged.get(k);
+        if (!ex.room && clean.room) ex.room = clean.room;
+        if (!ex.teacher && clean.teacher) ex.teacher = clean.teacher;
+        if (!ex.meetings.includes(clean.meetings)) ex.meetings += ', ' + clean.meetings;
+      } else {
+        merged.set(k + (merged.has(k) ? '_' + merged.size : ''), clean);
+      }
+    });
+    return [...merged.values()];
+  }
+  // Column-aware OCR for tabular schedules (e.g. BISU: Course Code | Title | Unit | Days | Time | Room | Faculty)
+  function rowsFromTable(data) {
+    const words = (data && data.words) || [];
+    if (!words.length) return [];
+    const hdrType = w => {
+      const k = String(w || '').toUpperCase().replace(/[^A-Z]/g, '');
+      if (/^(CODE|SUBJECT|SUBJ|COURSE)$/.test(k)) return 'code';
+      if (/^(TITLE|DESCRIPTION|DESC)$/.test(k)) return 'title';
+      if (/^(UNIT|UNITS|CREDITS)$/.test(k)) return 'unit';
+      if (/^(DAY|DAYS)$/.test(k)) return 'days';
+      if (/^(TIME|TIMES|SCHEDULE|SCHED)$/.test(k)) return 'time';
+      if (/^(ROOM|ROOMS|RM|BLDG)$/.test(k)) return 'room';
+      if (/^(FACULTY|INSTRUCTOR|TEACHER|ADVISER|PROFESSOR|PROF)$/.test(k)) return 'faculty';
+      return null;
+    };
+    const cands = [];
+    words.forEach(w => {
+      const type = hdrType(w.text);
+      if (type && w.bbox) cands.push({ type, cx: (w.bbox.x0 + w.bbox.x1) / 2, cy: (w.bbox.y0 + w.bbox.y1) / 2, y1: w.bbox.y1, h: Math.max(10, w.bbox.y1 - w.bbox.y0) });
+    });
+    let bestBand = [];
+    cands.forEach(c => {
+      const band = [], seen = new Set();
+      cands.filter(o => Math.abs(o.cy - c.cy) <= Math.max(30, c.h * 2.5)).forEach(o => {
+        if (!seen.has(o.type)) { seen.add(o.type); band.push(o); }
+      });
+      if (band.length > bestBand.length) bestBand = band;
+    });
+    const types = new Set(bestBand.map(b => b.type));
+    if (!types.has('days') || !types.has('time') || bestBand.length < 3) return [];
+    bestBand.sort((a, b) => a.cx - b.cx);
+    const headerBottom = Math.max(...bestBand.map(b => b.y1));
+    const cols = bestBand.map((b, i) => ({
+      type: b.type,
+      x0: i === 0 ? -1e9 : (bestBand[i - 1].cx + b.cx) / 2,
+      x1: i === bestBand.length - 1 ? 1e9 : (b.cx + bestBand[i + 1].cx) / 2
+    }));
+    const byCol = {};
+    cols.forEach(c => byCol[c.type] = []);
+    words.forEach(w => {
+      if (!w.bbox || !String(w.text || '').trim() || w.bbox.y0 <= headerBottom + 2) return;
+      const cx = (w.bbox.x0 + w.bbox.x1) / 2;
+      const col = cols.find(c => cx >= c.x0 && cx < c.x1);
+      if (col) byCol[col.type].push(w);
+    });
+    const groupLines = ws => {
+      ws = ws.slice().sort((a, b) => a.bbox.y0 - b.bbox.y0 || a.bbox.x0 - b.bbox.x0);
+      const out = [];
+      ws.forEach(w => {
+        const cy = (w.bbox.y0 + w.bbox.y1) / 2, h = Math.max(10, w.bbox.y1 - w.bbox.y0);
+        let ln = out.find(l => Math.abs(l.cy - cy) <= Math.max(l.h, h) * 0.65);
+        if (!ln) { ln = { cy, y0: w.bbox.y0, y1: w.bbox.y1, h, ws: [] }; out.push(ln); }
+        ln.ws.push(w); ln.y0 = Math.min(ln.y0, w.bbox.y0); ln.y1 = Math.max(ln.y1, w.bbox.y1);
+      });
+      out.forEach(l => { l.ws.sort((a, b) => a.bbox.x0 - b.bbox.x0); l.text = l.ws.map(w => w.text).join(' ').trim(); });
+      return out;
+    };
+    const timeRe = new RegExp(TIME_SRC, 'i');
+    const timeLines = groupLines(byCol.time).map(l => ({ ...l, tm: normalizeOcr(l.text).match(timeRe) })).filter(l => l.tm);
+    if (!timeLines.length) return [];
+    const dayLines = groupLines(byCol.days).map(l => ({ ...l, dTok: normalizeOcr(l.text).replace(/[^A-Z\/-]/g, '') })).filter(l => parseDays(l.dTok).length);
+    const codeLines = groupLines(byCol.code || []);
+    const titleLines = groupLines(byCol.title || []);
+    const roomLines = groupLines(byCol.room || []);
+    const facLines = groupLines(byCol.faculty || []);
+    // Build subject row anchors from code lines (plus title-only rows like "Academic Advising")
+    const anchors = [];
+    codeLines.forEach(l => {
+      const norm = normalizeOcr(l.text);
+      const code = extractCode(norm, '') || (norm.length >= 2 && norm.length <= 18 ? norm : '');
+      if (code) anchors.push({ cy: l.cy, y0: l.y0, y1: l.y1, h: l.h, code });
+    });
+    // Also detect any time line far from existing anchors (e.g. blank Code cell like "Academic Advising")
+    timeLines.forEach(tl => {
+      const nearAnchor = anchors.some(a => Math.abs(tl.cy - a.cy) <= Math.max(a.h, tl.h) * 3.5);
+      if (!nearAnchor) {
+        const tNear = titleLines.find(t => Math.abs(t.cy - tl.cy) <= Math.max(t.h, tl.h) * 2.5);
+        anchors.push({ cy: tl.cy, y0: tl.y0, y1: tl.y1, h: tl.h, code: tNear ? tNear.text : ('Subject ' + (anchors.length + 1)) });
+      }
+    });
+    if (!anchors.length) return [];
+    anchors.sort((a, b) => a.cy - b.cy);
+    // Compute vertical band [bandTop, bandBot] for each subject row
+    const rows = [];
+    anchors.forEach((a, i) => {
+      const bandTop = i === 0 ? headerBottom : (anchors[i - 1].cy + a.cy) / 2;
+      const bandBot = i === anchors.length - 1 ? 1e9 : (a.cy + anchors[i + 1].cy) / 2;
+      const inBand = l => l.cy > bandTop && l.cy <= bandBot;
+      const rTimes = timeLines.filter(inBand);
+      if (!rTimes.length) return;
+      const rDays = dayLines.filter(inBand);
+      const meetings = [];
+      rTimes.forEach((tl, idx) => {
+        let bestDay = rDays.slice().sort((x, y) => Math.abs(x.cy - tl.cy) - Math.abs(y.cy - tl.cy))[0];
+        if (!bestDay && rDays[idx]) bestDay = rDays[idx];
+        if (bestDay) meetings.push(bestDay.dTok + ' ' + fmtRange(tl.tm));
+      });
+      if (!meetings.length) return;
+      const roomText = roomLines.filter(inBand).map(l => l.text).join(' ').replace(/\s+/g, ' ').trim();
+      const facText = facLines.filter(inBand).map(l => l.text).join(' ').replace(/\s+/g, ' ').trim();
+      rows.push({
+        code: a.code,
+        room: roomText,
+        teacher: facText ? extractSurname(facText) : '',
+        meetings: meetings.join(', ')
+      });
+    });
+    return rows;
+  }
+  function extractSectionTitle(raw) {
+    const lines = String(raw || '').split(/\r?\n/).slice(0, 6);
+    for (const ln of lines) {
+      const m = ln.trim().match(/\b((?:BEED|BSED|BSIT|BSCS|BSBA|BSN|BSHM|BSTM|BSCE|BSEE|BSME|BSA|BSCRIM|AB|BA)\s*-?\s*\d[A-Z0-9-]{0,3})\b/i);
+      if (m) return m[1].toUpperCase().replace(/\s+/g, ' ');
+    }
+    return '';
   }
   // Fallback OCR parser for visual Mon-Sat grid timetables (using word bounding boxes)
   function rowsFromGrid(data) {
@@ -548,10 +784,11 @@
       img.src = URL.createObjectURL(file);
     });
   }
-  let isReading = false;
+  let isReading = false, scanToken = 0, activeWorker = null;
   async function readImage() {
     if (!imageFile || isReading) return;
     if (typeof Tesseract === 'undefined') { $('status').textContent = 'OCR library failed to load (check internet).'; return; }
+    const myToken = ++scanToken;
     isReading = true;
     $('file').disabled = true;
     $('prog').style.display = 'inline-block'; $('prog').value = 0;
@@ -560,27 +797,34 @@
     try {
       let step = 0, label = '';
       worker = await Tesseract.createWorker('eng', 1, {
-        logger: m => { if (m.progress != null) { $('prog').value = m.progress; $('status').textContent = label + ' ' + m.status + '…'; } }
+        logger: m => { if (myToken === scanToken && m.progress != null) { $('prog').value = m.progress; $('status').textContent = label + ' ' + m.status + '…'; } }
       });
+      activeWorker = worker;
+      if (myToken !== scanToken) return;
       // try several image treatments and page-segmentation modes until classes are found
       const attempts = [['enhanced', '6'], ['enhanced', '4'], ['bw', '6'], ['plain', '11'], ['enhanced', '11'], ['plain', '3']];
       let best = [], rawAll = '';
       for (const [mode, psm] of attempts) {
+        if (myToken !== scanToken) return;
         step++; label = 'Attempt ' + step + '/' + attempts.length + ':';
         $('status').textContent = label + ' preparing image…';
         const canvas = await preprocess(imageFile, mode);
+        if (myToken !== scanToken) return;
         await worker.setParameters({ tessedit_pageseg_mode: psm, preserve_interword_spaces: '1' });
         const { data } = await worker.recognize(canvas);
+        if (myToken !== scanToken) return;
         rawAll += '--- ' + mode + ' / psm ' + psm + ' ---\n' + data.text + '\n';
-        let rows = rowsFromOcr(data.text);
-        if (rows.length < 2) {
-          const gridRows = rowsFromGrid(data);
-          if (gridRows.length > rows.length) rows = gridRows;
-        }
-        if (rows.length > best.length) best = rows;
-        if (best.length >= 3) break;
+        const score = arr => arr.length * 4 + arr.filter(r => r.teacher).length * 3 + arr.filter(r => r.room).length;
+        const cands = [rowsFromTable(data), rowsFromOcr(data.text), rowsFromGrid(data)];
+        cands.forEach(rows => { if (score(rows) > score(best)) best = rows; });
+        if (best.length >= 4 && best.filter(r => r.teacher).length >= Math.ceil(best.length / 2)) break;
       }
+      if (myToken !== scanToken) return;
       if (best.length) {
+        const detectedTitle = extractSectionTitle(rawAll);
+        if (detectedTitle) $('title').value = detectedTitle;
+        const detectedAdv = extractAdviser(rawAll);
+        if (detectedAdv) $('adviser').value = detectedAdv;
         // arrange: earliest day/time first
         const parsed = best.map(r => parseMeetings(r.meetings));
         const allM = parsed.flat();
@@ -606,9 +850,10 @@
       $('rawText').textContent = rawAll;
       $('rawBox').style.display = '';
     } catch (e) {
-      $('status').textContent = 'OCR failed: ' + e.message;
+      if (myToken === scanToken) $('status').textContent = 'OCR failed: ' + e.message;
     } finally {
       if (worker) { try { await worker.terminate(); } catch (e) {} }
+      if (activeWorker === worker) activeWorker = null;
       isReading = false;
       $('file').disabled = false; $('prog').style.display = 'none';
     }
@@ -742,7 +987,7 @@
     const k = pxW / LW;                           // scale to real pixels
     const fk = portrait ? 0.85 : 1;               // font factor
     const fs = n => Math.round(n * fk) + 'px ';
-    const timeW = portrait ? 90 : 165, headH = 50, footH = 50;
+    const timeW = portrait ? 102 : 175, headH = 52, footH = 52;
     const W = LW, x0 = 10;
     const rows = END_H - START_H;
     let titleH = 90, rowH = 80, H;
@@ -804,34 +1049,54 @@
     ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0, gy + rows * rowH); ctx.stroke();
     ctx.strokeRect(x0, y0, W - 20, headH + rows * rowH);
 
+    function drawBlockBox(x, y, w, h, r) {
+      r = Math.min(r, w / 2, h / 2);
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(x, y, w, h, r);
+      else {
+        ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+        ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+        ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+        ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.closePath();
+      }
+    }
     items.forEach((list, d) => list.forEach(it => {
       const s = Math.max(it.start, START_H), e = Math.min(it.end, END_H);
       if (e <= s) { hiddenCount++; return; }
       plotted++;
       const w = colW / it.cols;
-      const x = x0 + timeW + colW * d + w * it.col + 2;
-      const y = gy + (s - START_H) * rowH + 2;
-      const h = (e - s) * rowH - 4;
-      ctx.fillStyle = it.color; ctx.fillRect(x, y, w - 4, h);
-      ctx.strokeStyle = T.grid; ctx.lineWidth = 1.5; ctx.strokeRect(x, y, w - 4, h);
-      ctx.save(); ctx.beginPath(); ctx.rect(x, y, w - 4, h); ctx.clip();
-      ctx.fillStyle = T.blockText || '#111827'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-      let scale = 1, lines = [], lh = 17;
+      const x = x0 + timeW + colW * d + w * it.col + 3;
+      const y = gy + (s - START_H) * rowH + 3;
+      const bw = w - 6, h = (e - s) * rowH - 6;
+      drawBlockBox(x, y, bw, h, 6);
+      ctx.fillStyle = it.color; ctx.fill();
+      ctx.strokeStyle = T.blockText ? 'rgba(255,255,255,.28)' : 'rgba(17,24,39,.35)';
+      ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.save(); drawBlockBox(x, y, bw, h, 6); ctx.clip();
+      ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      let scale = 1, lines = [], lh = 18;
       for (let tries = 0; tries < 5; tries++) {
         lines = [];
         const bsz = n => Math.max(9, Math.round(n * fk * scale)) + 'px ';
-        const add = (txt, f) => { ctx.font = f; wrapText(ctx, txt, Math.max(24, w - 12)).forEach(l => lines.push({ t: l, f })); };
-        if (it.s.code) add(it.s.code, 'bold ' + bsz(16) + F);
-        if (it.s.room) add(it.s.room, bsz(13) + F);
-        if (S.showTeacher && it.s.teacher) add(it.s.teacher, bsz(13) + F);
-        if (S.showTimes) add(fmt(it.start) + '-' + fmt(it.end), 'italic ' + bsz(12) + F);
-        lh = Math.max(11, Math.round(17 * fk * scale));
-        if (lines.length * lh <= h - 6) break;
+        const add = (txt, f, alpha) => { ctx.font = f; wrapText(ctx, txt, Math.max(24, bw - 14)).forEach(l => lines.push({ t: l, f, a: alpha || 1 })); };
+        if (it.s.code) add(it.s.code, 'bold ' + bsz(16) + F, 1);
+        if (it.s.room) add(it.s.room, bsz(13) + F, 0.92);
+        if (S.showTeacher && it.s.teacher) add(extractSurname(it.s.teacher) || it.s.teacher, bsz(13) + F, 0.92);
+        if (S.showTimes) add(fmt(it.start) + '-' + fmt(it.end), 'italic ' + bsz(12) + F, 0.85);
+        lh = Math.max(12, Math.round(18 * fk * scale));
+        if (lines.length * lh <= h - 8) break;
         scale *= 0.86;
       }
       const total = lines.length * lh;
-      let ty = y + Math.max(3, (h - total) / 2);
-      lines.forEach(l => { ctx.font = l.f; ctx.fillText(l.t, x + (w - 4) / 2, ty); ty += lh; });
+      let ty = y + Math.max(4, (h - total) / 2);
+      lines.forEach(l => {
+        ctx.globalAlpha = l.a;
+        ctx.fillStyle = T.blockText || '#111827';
+        ctx.font = l.f;
+        ctx.fillText(l.t, x + bw / 2, ty);
+        ty += lh;
+      });
+      ctx.globalAlpha = 1;
       ctx.restore();
     }));
 
@@ -840,6 +1105,7 @@
     const adv = $('adviser').value.trim();
     ctx.fillText('Class Adviser: ' + (adv || '____________________'), x0 + 4, H - footH / 2 + 4);
     ctx.textBaseline = 'alphabetic';
+    $('canvasBox').style.display = 'inline-block';
     $('dlBtn').disabled = false;
     $('sizeInfo').textContent = cv.width + ' × ' + cv.height + ' px (' + (cv.height > cv.width ? 'vertical' : 'horizontal') + ')';
     if (!subjects.length) $('genStatus').textContent = 'No subjects yet. Upload a schedule image or add rows above.';
@@ -859,11 +1125,49 @@
   }
 
   /* ---------- Wiring ---------- */
-  $('file').addEventListener('change', e => {
-    imageFile = e.target.files[0] || null;
-    const p = $('preview');
-    if (imageFile) { p.src = URL.createObjectURL(imageFile); p.style.display = 'block'; readImage(); } else p.style.display = 'none';
-  });
+  let previewUrl = '';
+  function clearImage() {
+    scanToken++;
+    if (activeWorker) { try { activeWorker.terminate(); } catch (e) {} activeWorker = null; }
+    isReading = false;
+    imageFile = null;
+    $('file').disabled = false;
+    $('file').value = '';
+    if (previewUrl) { URL.revokeObjectURL(previewUrl); previewUrl = ''; }
+    $('preview').removeAttribute('src');
+    $('previewWrap').style.display = 'none';
+    $('rescanBtn').style.display = 'none';
+    $('prog').style.display = 'none';
+    $('rawBox').style.display = 'none';
+    $('status').textContent = 'Image removed. Choose or drop a schedule photo.';
+  }
+  function clearCanvas() {
+    const cv = $('canvas'), ctx = cv.getContext('2d');
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    $('canvasBox').style.display = 'none';
+    $('dlBtn').disabled = true;
+    $('sizeInfo').textContent = '';
+    $('genStatus').textContent = 'Timetable removed. Click Generate timetable to show it again.';
+  }
+  function handleFile(f) {
+    if (!f) { clearImage(); return; }
+    imageFile = f;
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    previewUrl = URL.createObjectURL(imageFile);
+    $('preview').src = previewUrl;
+    $('previewWrap').style.display = 'inline-block';
+    $('rescanBtn').style.display = '';
+    readImage();
+  }
+  $('file').addEventListener('change', e => handleFile(e.target.files[0]));
+  $('removeImgBtn').onclick = clearImage;
+  $('clearCanvasBtn').onclick = clearCanvas;
+  $('rescanBtn').onclick = () => readImage();
+  const dz = $('dropzone');
+  ['dragenter', 'dragover'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('over'); }));
+  dz.addEventListener('drop', e => { const f = e.dataTransfer && e.dataTransfer.files[0]; if (f && f.type.startsWith('image/')) handleFile(f); });
   $('title').addEventListener('input', () => { if (getRows().length) generate(); });
   $('adviser').addEventListener('input', () => { if (getRows().length) generate(); });
   $('addBtn').onclick = () => addRow();
