@@ -94,7 +94,11 @@
       <thead><tr><th style="width:14%">Code</th><th style="width:18%">Room</th><th style="width:18%">Teacher</th><th>Meetings</th><th style="width:54px">Color</th><th style="width:52px"></th></tr></thead>
       <tbody id="rows"></tbody>
     </table>
-    <div class="row" style="margin-top:8px"><button id="addBtn" class="secondary">+ Add subject</button></div>
+    <div class="row" style="margin-top:8px">
+      <button id="addBtn" class="secondary">+ Add subject</button>
+      <button id="sampleBtn" class="secondary">Load sample (BEED 1)</button>
+      <button id="clearBtn" class="secondary">Clear all</button>
+    </div>
     <p class="hint">Meeting format: <code>M 8:00-10:00 AM, TH 1:00-2:00 PM</code>. Days: M, T, W, TH, F, SAT (combined like <code>MW</code> also works).
       Times without AM/PM: 1–6 are PM, 7–11 are AM. Use <code>NN</code> for noon.</p>
   </section>
@@ -289,6 +293,23 @@
 
   /* ---------- Table UI ---------- */
   let colorCounter = 0;
+  const ROWS_STORE = 'timetable-maker-rows';
+  function saveRows() {
+    try {
+      const data = getRows().map(r => ({ code: r.code, room: r.room, teacher: r.teacher, meetings: r.meetings, custom: r.custom || '' }));
+      localStorage.setItem(ROWS_STORE, JSON.stringify(data));
+    } catch (e) {}
+  }
+  function loadSavedRows() {
+    try {
+      const raw = localStorage.getItem(ROWS_STORE);
+      if (raw) {
+        const list = JSON.parse(raw);
+        if (Array.isArray(list) && list.length) { setRows(list); return true; }
+      }
+    } catch (e) {}
+    return false;
+  }
   function addRow(d) {
     d = d || { code:'', room:'', teacher:'', meetings:'' };
     const tr = document.createElement('tr');
@@ -301,7 +322,7 @@
       else if (k === 'room') inp.placeholder = 'Room 101';
       else if (k === 'teacher') inp.placeholder = 'Instructor';
       else if (k === 'meetings') inp.placeholder = 'M 8:00-9:30 AM, TH 8:00-9:30 AM';
-      inp.addEventListener('change', () => { if (getRows().length) generate(); });
+      inp.addEventListener('change', () => { saveRows(); generate(); });
       td.appendChild(inp); tr.appendChild(td);
     });
     const ctd = document.createElement('td');
@@ -310,17 +331,17 @@
     const pal = (TEMPLATES[$('template') && $('template').value] || TEMPLATES['Classic Blue']).palette;
     col.value = d.custom || pal[(+tr.dataset.ci) % pal.length];
     if (d.custom) tr.dataset.custom = '1';
-    col.addEventListener('input', () => { tr.dataset.custom = '1'; if (getRows().length) generate(); });
-    col.addEventListener('dblclick', () => { delete tr.dataset.custom; if (getRows().length) generate(); });
+    col.addEventListener('input', () => { tr.dataset.custom = '1'; saveRows(); generate(); });
+    col.addEventListener('dblclick', () => { delete tr.dataset.custom; saveRows(); generate(); });
     ctd.appendChild(col); tr.appendChild(ctd);
     const td = document.createElement('td');
     const del = document.createElement('button');
     del.className = 'danger'; del.textContent = '✕'; del.title = 'Remove';
-    del.onclick = () => { tr.remove(); if (getRows().length) generate(); };
+    del.onclick = () => { tr.remove(); saveRows(); generate(); };
     td.appendChild(del); tr.appendChild(td);
     $('rows').appendChild(tr);
   }
-  function setRows(list) { $('rows').innerHTML = ''; colorCounter = 0; list.forEach(addRow); }
+  function setRows(list) { $('rows').innerHTML = ''; colorCounter = 0; list.forEach(addRow); saveRows(); }
   function getRows() {
     return [...$('rows').children].map(tr => {
       const o = { el: tr, ci: +tr.dataset.ci };
@@ -416,6 +437,83 @@
     });
     return out;
   }
+  // Fallback OCR parser for visual Mon-Sat grid timetables (using word bounding boxes)
+  function rowsFromGrid(data) {
+    const words = (data && data.words) || [];
+    if (!words.length) return [];
+    const hdrMap = { MONDAY:0, MON:0, TUESDAY:1, TUE:1, TUES:1, WEDNESDAY:2, WED:2, THURSDAY:3, THU:3, THURS:3, FRIDAY:4, FRI:4, SATURDAY:5, SAT:5 };
+    const cands = [];
+    words.forEach(w => {
+      const k = String(w.text || '').toUpperCase().replace(/[^A-Z]/g, '');
+      if (k in hdrMap && w.bbox) cands.push({ day: hdrMap[k], cx: (w.bbox.x0 + w.bbox.x1) / 2, cy: (w.bbox.y0 + w.bbox.y1) / 2, y1: w.bbox.y1, h: w.bbox.y1 - w.bbox.y0 });
+    });
+    if (cands.length < 3) return [];
+    // pick the Y-band with the most distinct day headers
+    let bestBand = [];
+    cands.forEach(c => {
+      const band = [];
+      const seen = new Set();
+      cands.filter(o => Math.abs(o.cy - c.cy) <= Math.max(30, c.h * 2)).forEach(o => {
+        if (!seen.has(o.day)) { seen.add(o.day); band.push(o); }
+      });
+      if (band.length > bestBand.length) bestBand = band;
+    });
+    if (bestBand.length < 3) return [];
+    bestBand.sort((a, b) => a.cx - b.cx);
+    const headerBottom = Math.max(...bestBand.map(b => b.y1));
+    const avgGap = (bestBand[bestBand.length - 1].cx - bestBand[0].cx) / (bestBand.length - 1);
+    const colBounds = bestBand.map((b, i) => ({
+      day: b.day,
+      x0: i === 0 ? b.cx - avgGap * 0.52 : (bestBand[i - 1].cx + b.cx) / 2,
+      x1: i === bestBand.length - 1 ? b.cx + avgGap * 0.52 : (b.cx + bestBand[i + 1].cx) / 2
+    }));
+    const timeRe = new RegExp(TIME_SRC, 'i');
+    const byKey = new Map();
+    colBounds.forEach(col => {
+      const cw = words.filter(w => {
+        if (!w.bbox || !String(w.text || '').trim()) return false;
+        const cx = (w.bbox.x0 + w.bbox.x1) / 2;
+        return w.bbox.y0 > headerBottom + 4 && cx >= col.x0 && cx < col.x1;
+      });
+      if (!cw.length) return;
+      // group words into horizontal lines
+      cw.sort((a, b) => a.bbox.y0 - b.bbox.y0 || a.bbox.x0 - b.bbox.x0);
+      const lines = [];
+      cw.forEach(w => {
+        const cy = (w.bbox.y0 + w.bbox.y1) / 2, wh = Math.max(10, w.bbox.y1 - w.bbox.y0);
+        let ln = lines.find(l => Math.abs(l.cy - cy) <= Math.max(l.h, wh) * 0.65);
+        if (!ln) { ln = { cy, y0: w.bbox.y0, y1: w.bbox.y1, h: wh, ws: [] }; lines.push(ln); }
+        ln.ws.push(w); ln.y0 = Math.min(ln.y0, w.bbox.y0); ln.y1 = Math.max(ln.y1, w.bbox.y1);
+      });
+      lines.forEach(l => { l.ws.sort((a, b) => a.bbox.x0 - b.bbox.x0); l.text = l.ws.map(w => w.text).join(' ').trim(); });
+      // split lines into class blocks using vertical gaps or time-range boundaries
+      const blocks = [];
+      let cur = [];
+      lines.forEach(l => {
+        if (/^(L\s*U\s*N\s*C\s*H|B\s*R\s*E\s*A\s*K|CLASS\s+ADVISER)/i.test(l.text)) return;
+        const prev = cur[cur.length - 1];
+        if (prev && (l.y0 - prev.y1 > Math.max(prev.h, l.h) * 2.2 || timeRe.test(normalizeOcr(prev.text)))) {
+          blocks.push(cur); cur = [];
+        }
+        cur.push(l);
+      });
+      if (cur.length) blocks.push(cur);
+      blocks.forEach(blk => {
+        const joined = blk.map(l => l.text).join('\n');
+        const tm = normalizeOcr(joined).match(timeRe);
+        if (!tm) return;
+        const nonTime = blk.map(l => l.text).filter(t => !timeRe.test(normalizeOcr(t)));
+        const code = nonTime[0] || ('Subject ' + (byKey.size + 1));
+        const room = nonTime[1] || '';
+        const teacher = nonTime.slice(2).join(' ');
+        const meet = DAY_KEYS[col.day] + ' ' + fmtRange(tm);
+        const k = (code + '|' + room + '|' + teacher).toUpperCase();
+        if (byKey.has(k)) byKey.get(k).meetings += ', ' + meet;
+        else byKey.set(k, { code, room, teacher, meetings: meet });
+      });
+    });
+    return [...byKey.values()];
+  }
   // Upscale + grayscale + contrast stretch to help Tesseract on phone photos
   function preprocess(file, mode) {
     return new Promise((resolve, reject) => {
@@ -474,7 +572,11 @@
         await worker.setParameters({ tessedit_pageseg_mode: psm, preserve_interword_spaces: '1' });
         const { data } = await worker.recognize(canvas);
         rawAll += '--- ' + mode + ' / psm ' + psm + ' ---\n' + data.text + '\n';
-        const rows = rowsFromOcr(data.text);
+        let rows = rowsFromOcr(data.text);
+        if (rows.length < 2) {
+          const gridRows = rowsFromGrid(data);
+          if (gridRows.length > rows.length) rows = gridRows;
+        }
         if (rows.length > best.length) best = rows;
         if (best.length >= 3) break;
       }
@@ -563,13 +665,20 @@
     };
   }
   function applySettings(s) {
-    $('template').value = s.template; $('headerColor').value = s.headerColor;
-    $('startHour').value = s.startHour; $('endHour').value = s.endHour; $('font').value = s.font;
-    $('showLunch').checked = s.showLunch; $('showSat').checked = s.showSat;
-    $('showTimes').checked = s.showTimes; $('showTeacher').checked = s.showTeacher;
-    $('subtitle').value = s.subtitle;
-    $('size').value = s.size; $('customW').value = s.customW; $('customH').value = s.customH; $('safeTop').checked = s.safeTop;
-    $('customBox').style.display = s.size === 'custom' ? '' : 'none';
+    const tpl = TEMPLATES[s.template] ? s.template : DEFAULTS.template;
+    const sh = (s.startHour >= 5 && s.startHour <= 21) ? +s.startHour : DEFAULTS.startHour;
+    const eh = (s.endHour > sh && s.endHour <= 22) ? +s.endHour : Math.max(sh + 1, DEFAULTS.endHour);
+    $('template').value = tpl;
+    $('headerColor').value = /^#[0-9a-f]{6}$/i.test(s.headerColor || '') ? s.headerColor : TEMPLATES[tpl].header;
+    $('startHour').value = sh; $('endHour').value = eh;
+    $('font').value = s.font || DEFAULTS.font;
+    $('showLunch').checked = s.showLunch !== false; $('showSat').checked = s.showSat !== false;
+    $('showTimes').checked = s.showTimes !== false; $('showTeacher').checked = s.showTeacher !== false;
+    $('subtitle').value = s.subtitle != null ? s.subtitle : DEFAULTS.subtitle;
+    $('size').value = s.size || DEFAULTS.size;
+    $('customW').value = +s.customW || DEFAULTS.customW; $('customH').value = +s.customH || DEFAULTS.customH;
+    $('safeTop').checked = !!s.safeTop;
+    $('customBox').style.display = $('size').value === 'custom' ? '' : 'none';
   }
   function initSettings() {
     Object.keys(TEMPLATES).forEach(n => $('template').add(new Option(n, n)));
@@ -758,6 +867,19 @@
   $('title').addEventListener('input', () => { if (getRows().length) generate(); });
   $('adviser').addEventListener('input', () => { if (getRows().length) generate(); });
   $('addBtn').onclick = () => addRow();
+  $('sampleBtn').onclick = () => {
+    $('title').value = 'BEED 1';
+    $('startHour').value = 8; $('endHour').value = 17; $('showSat').checked = true;
+    setRows(SAMPLE);
+    generate();
+    $('status').textContent = 'Loaded BEED 1 sample schedule.';
+  };
+  $('clearBtn').onclick = () => {
+    setRows([]);
+    addRow();
+    generate();
+    $('status').textContent = 'Cleared subjects.';
+  };
   $('genBtn').onclick = generate;
   $('dlBtn').onclick = download;
   function setCanvasSize(w, h) {
@@ -789,7 +911,8 @@
     }
   });
   initSettings();
-  addRow();
+  if (!loadSavedRows()) setRows(SAMPLE);
+  generate();
 })();
 </script>
 </body>
