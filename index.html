@@ -148,6 +148,14 @@
       <button id="genBtn">Generate timetable</button>
       <button id="dlBtn" disabled>Download JPG</button>
     </div>
+    <div class="row" id="resizeBar" style="margin-top:14px">
+      <strong style="font-size:.85rem;color:var(--accent2)">Resize result:</strong>
+      <button type="button" class="secondary" data-act="h">▭ Horizontal</button>
+      <button type="button" class="secondary" data-act="v">▯ Vertical</button>
+      <button type="button" class="secondary" data-act="rot">⟳ Rotate</button>
+      <button type="button" class="secondary" data-act="screen">📱 Fit my phone screen</button>
+      <span id="sizeInfo" class="hint" style="margin:0"></span>
+    </div>
     <div id="canvasWrap" style="margin-top:12px"><canvas id="canvas" width="1400" height="900"></canvas></div>
   </section>
 </main>
@@ -370,7 +378,15 @@
         if (rows.length > best.length) best = rows;
         if (best.length >= 3) break;
       }
-      if (best.length) { setRows(best); $('status').textContent = 'Found ' + best.length + ' entries. Please review and correct.'; }
+      if (best.length) {
+        // arrange: earliest day/time first
+        const key = r => { const m = parseMeetings(r.meetings).sort((a, b) => a.day - b.day || a.start - b.start)[0]; return m ? m.day * 100 + m.start : 9999; };
+        best.sort((a, b) => key(a) - key(b));
+        setRows(best);
+        generate();
+        $('status').textContent = 'Found ' + best.length + ' entries and generated the timetable. Please review and correct.';
+        $('canvas').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
       else {
         $('status').textContent = 'Could not detect classes. Add them manually below (see what the OCR read).';
         if (!getRows().length) addRow();
@@ -496,7 +512,7 @@
     const k = pxW / LW;                           // scale to real pixels
     const fk = portrait ? 0.85 : 1;               // font factor
     const fs = n => Math.round(n * fk) + 'px ';
-    const timeW = portrait ? 90 : 130, headH = 50, footH = 50;
+    const timeW = portrait ? 90 : 165, headH = 50, footH = 50;
     const W = LW, x0 = 10;
     const rows = END_H - START_H;
     let titleH = 90, rowH = 80, H;
@@ -531,12 +547,20 @@
       ctx.fillRect(x0, y, W - 20, rowH);
       ctx.fillStyle = T.text;
       let tfs = Math.round(15 * fk);
-      const l1 = fmt(h), l2 = '- ' + fmt(h + 1);
-      ctx.font = 'bold ' + tfs + 'px ' + F;
-      while (tfs > 8 && Math.max(ctx.measureText(l1).width, ctx.measureText(l2).width) > timeW - 12) { tfs--; ctx.font = 'bold ' + tfs + 'px ' + F; }
       ctx.textBaseline = 'middle';
-      ctx.fillText(l1, x0 + timeW / 2, y + rowH / 2 - tfs * 0.7);
-      ctx.fillText(l2, x0 + timeW / 2, y + rowH / 2 + tfs * 0.7);
+      if (!portrait) {
+        // horizontal: single line "8:00 AM - 9:00 AM" like the reference design
+        const lbl = fmt(h) + ' - ' + fmt(h + 1);
+        ctx.font = 'bold ' + tfs + 'px ' + F;
+        while (tfs > 8 && ctx.measureText(lbl).width > timeW - 12) { tfs--; ctx.font = 'bold ' + tfs + 'px ' + F; }
+        ctx.fillText(lbl, x0 + timeW / 2, y + rowH / 2);
+      } else {
+        const l1 = fmt(h), l2 = '- ' + fmt(h + 1);
+        ctx.font = 'bold ' + tfs + 'px ' + F;
+        while (tfs > 8 && Math.max(ctx.measureText(l1).width, ctx.measureText(l2).width) > timeW - 12) { tfs--; ctx.font = 'bold ' + tfs + 'px ' + F; }
+        ctx.fillText(l1, x0 + timeW / 2, y + rowH / 2 - tfs * 0.7);
+        ctx.fillText(l2, x0 + timeW / 2, y + rowH / 2 + tfs * 0.7);
+      }
     }
     if (S.showLunch && START_H <= 12 && END_H >= 13) {
       const ly = gy + (12 - START_H) * rowH;
@@ -579,6 +603,7 @@
     ctx.fillText('Class Adviser: ' + (adv || '____________________'), x0 + 4, H - footH / 2 + 4);
     ctx.textBaseline = 'alphabetic';
     $('dlBtn').disabled = false;
+    $('sizeInfo').textContent = cv.width + ' × ' + cv.height + ' px (' + (cv.height > cv.width ? 'vertical' : 'horizontal') + ')';
   }
   function download() {
     $('canvas').toBlob(blob => {
@@ -594,12 +619,40 @@
   $('file').addEventListener('change', e => {
     imageFile = e.target.files[0] || null;
     const p = $('preview');
-    if (imageFile) { p.src = URL.createObjectURL(imageFile); p.style.display = 'block'; } else p.style.display = 'none';
+    if (imageFile) { p.src = URL.createObjectURL(imageFile); p.style.display = 'block'; readImage(); } else p.style.display = 'none';
   });
   $('file').addEventListener('change', () => { if (imageFile) readImage(); });
   $('addBtn').onclick = () => addRow();
   $('genBtn').onclick = generate;
   $('dlBtn').onclick = download;
+  function setCanvasSize(w, h) {
+    w = Math.max(400, Math.min(6000, Math.round(w))); h = Math.max(400, Math.min(6000, Math.round(h)));
+    $('size').value = 'custom'; $('customW').value = w; $('customH').value = h;
+    $('customBox').style.display = '';
+    $('safeTop').checked = h > w;
+    changed();
+    if (!getRows().length) generate();
+  }
+  $('resizeBar').addEventListener('click', e => {
+    const act = e.target.dataset && e.target.dataset.act;
+    if (!act) return;
+    const cv = $('canvas');
+    const portrait = cv.height > cv.width;
+    if (act === 'h') setCanvasSize(1920, 1080);
+    else if (act === 'v') setCanvasSize(1080, 1920);
+    else if (act === 'rot') {
+      if ($('size').value === 'auto') setCanvasSize(1080, 1920);
+      else setCanvasSize(cv.height, cv.width);
+    } else if (act === 'screen') {
+      const dpr = window.devicePixelRatio || 1;
+      let sw = Math.round(screen.width * dpr), sh = Math.round(screen.height * dpr);
+      const long = Math.max(sw, sh), short = Math.min(sw, sh);
+      // phone/tablet -> keep current orientation; desktop -> use a phone-shaped portrait size
+      const isMobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+      if (isMobile) portrait ? setCanvasSize(short, long) : setCanvasSize(long, short);
+      else setCanvasSize(1080, 2400);
+    }
+  });
   initSettings();
   addRow();
 })();
