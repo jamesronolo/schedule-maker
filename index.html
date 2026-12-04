@@ -65,7 +65,9 @@
   main { margin-bottom:40px; }
   select { padding:9px 11px; background:rgba(255,255,255,.07); color:var(--ink); border:1px solid var(--line); border-radius:10px; font-size:.9rem; }
   select option { color:#111; }
+  input.rowColor { width:44px; height:34px; padding:2px; cursor:pointer; }
   input[type=color] { width:100%; height:38px; padding:2px; border:1px solid var(--line); border-radius:10px; background:rgba(255,255,255,.07); cursor:pointer; }
+  input[type=color].rowColor { width:44px; height:34px; }
   label.chk { flex-direction:row; align-items:center; gap:8px; min-width:0; flex:none; color:var(--ink); }
 </style>
 </head>
@@ -89,7 +91,7 @@
   <section>
     <h2>2. Review subjects</h2>
     <table>
-      <thead><tr><th style="width:12%">Code</th><th style="width:20%">Room</th><th style="width:20%">Teacher</th><th>Meetings</th><th style="width:60px"></th></tr></thead>
+      <thead><tr><th style="width:14%">Code</th><th style="width:18%">Room</th><th style="width:18%">Teacher</th><th>Meetings</th><th style="width:54px">Color</th><th style="width:52px"></th></tr></thead>
       <tbody id="rows"></tbody>
     </table>
     <div class="row" style="margin-top:8px"><button id="addBtn" class="secondary">+ Add subject</button></div>
@@ -147,6 +149,7 @@
     <div class="row" style="margin-top:10px">
       <button id="genBtn">Generate timetable</button>
       <button id="dlBtn" disabled>Download JPG</button>
+      <span id="genStatus" class="hint" style="margin:0"></span>
     </div>
     <div class="row" id="resizeBar" style="margin-top:14px">
       <strong style="font-size:.85rem;color:var(--accent2)">Resize result:</strong>
@@ -186,51 +189,94 @@
   let imageFile = null;
 
   /* ---------- Parsing ---------- */
+  const DAY_WORD_RE = /\b(MONDAY|MON|TUESDAY|TUES|TUE|WEDNESDAY|WED|THURSDAY|THURS|THU|FRIDAY|FRI|SATURDAY|SAT|SUNDAY|SUN)\b/gi;
+  const DAY_WORD_MAP = { MONDAY:'M', MON:'M', TUESDAY:'T', TUES:'T', TUE:'T', WEDNESDAY:'W', WED:'W', THURSDAY:'TH', THURS:'TH', THU:'TH', FRIDAY:'F', FRI:'F', SATURDAY:'SAT', SAT:'SAT', SUNDAY:'', SUN:'' };
   function to24(h, m, suffix) {
+    if (suffix === 'NN') return 12 + m / 60;
     if (suffix === 'AM') { if (h === 12) h = 0; }
     else if (suffix === 'PM') { if (h !== 12) h += 12; }
     else { if (h >= 1 && h <= 6) h += 12; } // 7-11 AM, 12 stays noon
     return h + m / 60;
   }
   function parseTimePart(s) {
-    s = s.trim().toUpperCase();
-    if (s === 'NN') return { h: 12, m: 0, noon: true };
+    s = String(s || '').trim().toUpperCase().replace(/\./g, ':');
+    if (s === 'NN' || s === 'NOON') return { h: 12, m: 0, noon: true };
     const mt = s.match(/^(\d{1,2})(?::(\d{2}))?$/);
-    return mt ? { h: +mt[1], m: +(mt[2] || 0) } : null;
+    if (!mt) return null;
+    const h = +mt[1], m = +(mt[2] || 0);
+    if (h > 23 || m > 59) return null;
+    return { h, m };
   }
   function parseDays(str) {
     const out = [];
+    let s = String(str || '').toUpperCase().replace(DAY_WORD_RE, w => DAY_WORD_MAP[w.toUpperCase()]);
+    s = s.replace(/[^A-Z]/g, '');
     const re = /SAT|TH|M|T|W|F|S/g;
     let m;
-    str = str.toUpperCase().replace(/[^A-Z]/g, '');
-    while ((m = re.exec(str))) {
+    while ((m = re.exec(s))) {
       const idx = DAY_KEYS.indexOf(m[0] === 'S' ? 'SAT' : m[0]);
       if (idx >= 0 && !out.includes(idx)) out.push(idx);
     }
     return out;
   }
-  // "M 8:00-10:00 AM, TH 1:00-2:00 PM" -> [{day,start,end}]
+  function resolveRange(a, aSuf, b, bSuf) {
+    aSuf = a.noon ? 'NN' : (aSuf ? aSuf.replace(/\./g, '').toUpperCase() : null);
+    bSuf = b.noon ? 'NN' : (bSuf ? bSuf.replace(/\./g, '').toUpperCase() : null);
+    let start, end;
+    if (aSuf && bSuf) {
+      start = to24(a.h, a.m, aSuf);
+      end = to24(b.h, b.m, bSuf);
+    } else if (bSuf) {
+      end = to24(b.h, b.m, bSuf);
+      start = to24(a.h, a.m, bSuf === 'NN' ? null : bSuf);
+      if (start >= end && start >= 12) start -= 12;
+    } else if (aSuf) {
+      start = to24(a.h, a.m, aSuf);
+      end = to24(b.h, b.m, aSuf === 'NN' ? 'PM' : aSuf);
+      if (end <= start) end += 12;
+    } else {
+      start = to24(a.h, a.m, null);
+      end = to24(b.h, b.m, null);
+      if (start >= end) {
+        if (start >= 12) start -= 12;
+        if (end <= start) end += 12;
+      }
+    }
+    return end > start ? { start, end } : null;
+  }
+  // Supports "M 8:00-10:00 AM, TH 1:00-2:00 PM", "M/TH 8:00 AM - 9:30 AM", "8:00-10:00 AM MWF", "M, W, F 8:00-9:00 AM"
   function parseMeetings(text) {
     const res = [];
-    String(text || '').split(/[,;\n]/).forEach(chunk => {
-      const m = chunk.trim().match(/^([A-Za-z]+)\s+([\dNn:]+)\s*(?:-|–|to)\s*([\dNn:]+)\s*(AM|PM|am|pm|A\.M\.|P\.M\.)?$/);
-      if (!m) return;
-      const days = parseDays(m[1]);
-      const a = parseTimePart(m[2]), b = parseTimePart(m[3]);
-      if (!days.length || !a || !b) return;
-      const suf = m[4] ? m[4].replace(/\./g, '').toUpperCase() : null;
-      let start, end;
-      if (suf) {
-        end = to24(b.h, b.m, suf);
-        start = to24(a.h, a.m, suf);
-        if (start >= end) start -= 12;
+    const sufRe = '(?:A\\.?M\\.?|P\\.?M\\.?|NN|NOON)';
+    const tRe = '(\\d{1,2}(?:[:.]\\d{2})?|NN|NOON)\\s*(' + sufRe + ')?\\s*(?:-|–|—|TO)\\s*(\\d{1,2}(?:[:.]\\d{2})?|NN|NOON)\\s*(' + sufRe + ')?';
+    const dayFirst = new RegExp('^([A-Za-z/\\-\\s.]+?)\\s+' + tRe + '$', 'i');
+    const timeFirst = new RegExp('^' + tRe + '\\s+([A-Za-z/\\-\\s.]+)$', 'i');
+    const chunks = String(text || '').split(/[,;\n]/).map(s => s.trim()).filter(Boolean);
+    let carryDays = [];
+    chunks.forEach(chunk => {
+      let daysStr = null, m = chunk.match(dayFirst), tIdx = 2;
+      if (m) {
+        daysStr = m[1];
       } else {
-        start = to24(a.h, a.m, null);
-        end = to24(b.h, b.m, null);
-        if (start >= end) start -= 12;
+        m = chunk.match(timeFirst);
+        if (m) { daysStr = m[5]; tIdx = 1; }
       }
-      if (end <= start) return;
-      days.forEach(d => res.push({ day: d, start, end }));
+      if (!m) {
+        // e.g. "M, W, F 8:00-9:00 AM" -> carry leading day-only chunks
+        if (/^[A-Za-z/\-\s.]+$/.test(chunk)) {
+          const ds = parseDays(chunk);
+          if (ds.length) { ds.forEach(d => { if (!carryDays.includes(d)) carryDays.push(d); }); return; }
+        }
+        carryDays = [];
+        return;
+      }
+      const days = [...new Set([...carryDays, ...parseDays(daysStr)])];
+      carryDays = [];
+      const a = parseTimePart(m[tIdx]), b = parseTimePart(m[tIdx + 2]);
+      if (!days.length || !a || !b) return;
+      const rng = resolveRange(a, m[tIdx + 1], b, m[tIdx + 3]);
+      if (!rng) return;
+      days.forEach(d => res.push({ day: d, start: rng.start, end: rng.end }));
     });
     return res;
   }
@@ -242,34 +288,52 @@
   }
 
   /* ---------- Table UI ---------- */
+  let colorCounter = 0;
   function addRow(d) {
     d = d || { code:'', room:'', teacher:'', meetings:'' };
     const tr = document.createElement('tr');
+    tr.dataset.ci = colorCounter++;
     ['code', 'room', 'teacher', 'meetings'].forEach(k => {
       const td = document.createElement('td');
       const inp = document.createElement('input');
       inp.type = 'text'; inp.value = d[k] || ''; inp.dataset.k = k;
+      if (k === 'code') inp.placeholder = 'e.g. GE 1';
+      else if (k === 'room') inp.placeholder = 'Room 101';
+      else if (k === 'teacher') inp.placeholder = 'Instructor';
+      else if (k === 'meetings') inp.placeholder = 'M 8:00-9:30 AM, TH 8:00-9:30 AM';
+      inp.addEventListener('change', () => { if (getRows().length) generate(); });
       td.appendChild(inp); tr.appendChild(td);
     });
+    const ctd = document.createElement('td');
+    const col = document.createElement('input');
+    col.type = 'color'; col.className = 'rowColor'; col.title = 'Subject color (double-click to reset)';
+    const pal = (TEMPLATES[$('template') && $('template').value] || TEMPLATES['Classic Blue']).palette;
+    col.value = d.custom || pal[(+tr.dataset.ci) % pal.length];
+    if (d.custom) tr.dataset.custom = '1';
+    col.addEventListener('input', () => { tr.dataset.custom = '1'; if (getRows().length) generate(); });
+    col.addEventListener('dblclick', () => { delete tr.dataset.custom; if (getRows().length) generate(); });
+    ctd.appendChild(col); tr.appendChild(ctd);
     const td = document.createElement('td');
     const del = document.createElement('button');
     del.className = 'danger'; del.textContent = '✕'; del.title = 'Remove';
-    del.onclick = () => tr.remove();
+    del.onclick = () => { tr.remove(); if (getRows().length) generate(); };
     td.appendChild(del); tr.appendChild(td);
     $('rows').appendChild(tr);
   }
-  function setRows(list) { $('rows').innerHTML = ''; list.forEach(addRow); }
+  function setRows(list) { $('rows').innerHTML = ''; colorCounter = 0; list.forEach(addRow); }
   function getRows() {
     return [...$('rows').children].map(tr => {
-      const o = {};
-      tr.querySelectorAll('input').forEach(i => o[i.dataset.k] = i.value.trim());
+      const o = { el: tr, ci: +tr.dataset.ci };
+      tr.querySelectorAll('input[data-k]').forEach(i => o[i.dataset.k] = i.value.trim());
+      if (tr.dataset.custom) o.custom = tr.querySelector('.rowColor').value;
       return o;
     }).filter(o => o.code || o.meetings);
   }
 
   /* ---------- OCR ---------- */
   const FULL_DAYS = { MONDAY:'M', TUESDAY:'T', WEDNESDAY:'W', THURSDAY:'TH', FRIDAY:'F', SATURDAY:'SAT', MON:'M', TUES:'T', TUE:'T', WED:'W', THURS:'TH', THU:'TH', FRI:'F' };
-  const TIME_SRC = '(\\d{1,2})(?:[:.;](\\d{2}))?\\s*(AM|PM|NN)?\\s*(?:-|TO)\\s*(\\d{1,2}|NN)(?:[:.;](\\d{2}))?\\s*(AM|PM)?';
+  const TIME_SRC = '(\\d{1,2})(?:[:.;](\\d{2}))?\\s*(AM|PM|NN)?\\s*(?:-|TO)\\s*(\\d{1,2}|NN)(?:[:.;](\\d{2}))?\\s*(AM|PM|NN)?';
+  const DAY_TOK = '(?:(?:SAT|TH|[MTWFS])(?:[\\/-](?:SAT|TH|[MTWFS]))+|SAT|TH|[MTWHFS]{2,6}|[MTWFS])';
   function normalizeOcr(text) {
     return text.toUpperCase()
       .replace(/[–—−~_=]/g, '-')
@@ -279,38 +343,72 @@
       .replace(/[|\[\]{}()]/g, ' ');
   }
   function fmtRange(m) {
-    const a = m[1] + ':' + (m[2] || '00'), b = (m[4] === 'NN') ? 'NN' : m[4] + ':' + (m[5] || '00');
-    const suf = m[6] || m[3] || '';
+    const a = m[1] + ':' + (m[2] || '00');
+    const b = (m[4] === 'NN') ? 'NN' : m[4] + ':' + (m[5] || '00');
+    const aSuf = m[3] || '', bSuf = m[6] || '';
+    if (aSuf && bSuf && aSuf !== bSuf) return a + ' ' + aSuf + '-' + b + ' ' + bSuf;
+    const suf = bSuf || aSuf;
     return a + '-' + b + (suf && suf !== 'NN' ? ' ' + suf : '');
+  }
+  function extractCode(line, roomStr) {
+    let cleaned = line
+      .replace(new RegExp(TIME_SRC, 'g'), ' ')
+      .replace(/\b(?:RM|ROOM|BLDG)\s*\.?\s*[A-Z0-9-]+\b/g, ' ');
+    const matches = cleaned.match(/\b([A-Z]{2,10}\s?-?\s?\d{1,4}[A-Z]?)\b/g) || [];
+    for (const cand of matches) {
+      if (/^(AM|PM|NN|RM|ROOM|NO)\b/.test(cand)) continue;
+      if (roomStr && cand.replace(/\s+/g, '') === roomStr.replace(/^Room\s+/i, '').replace(/\s+/g, '')) continue;
+      return cand.replace(/\s*-\s*/, ' ');
+    }
+    return '';
   }
   function rowsFromOcr(raw) {
     const out = [];
     const text = normalizeOcr(raw);
-    const dayTime = new RegExp('\\b(SAT|TH|[MTWFS]|[MTWHFS]{2,6})\\b\\.?\\s*[:,]?\\s*' + TIME_SRC, 'g');
+    const dayTime = new RegExp('\\b(' + DAY_TOK + ')\\b\\.?\\s*[:,]?\\s*' + TIME_SRC, 'g');
+    const timeDay = new RegExp(TIME_SRC + '\\s*[:,]?\\s*\\b(' + DAY_TOK + ')\\b', 'g');
+    const anyTime = new RegExp(TIME_SRC, 'g');
+    const anyDay = new RegExp('\\b(' + DAY_TOK + ')\\b', 'g');
     let pendingDays = null;
     text.split(/\r?\n/).forEach(line => {
       line = line.trim();
       if (!line) return;
-      const code = line.match(/\b([A-Z]{2,6}\s?-?\s?\d{1,3}[A-Z]?)\b/);
       const room = line.match(/\b(?:RM|ROOM)\s?\.?\s?([A-Z0-9-]+)/);
+      const roomStr = room ? 'Room ' + room[1] : '';
       const parts = [];
       let m;
+      // 1) DAY TIME (e.g. "MWF 8:00-9:00 AM")
       dayTime.lastIndex = 0;
       while ((m = dayTime.exec(line))) {
         if (!parseDays(m[1]).length) continue;
         parts.push(m[1] + ' ' + fmtRange([null].concat(m.slice(2))));
       }
-      if (!parts.length && pendingDays) {
-        // line with only a time range, days were on an earlier line
-        const t = line.match(new RegExp(TIME_SRC));
-        if (t) parts.push(pendingDays + ' ' + fmtRange(t));
+      // 2) TIME DAY (e.g. "8:00-9:00 AM MWF")
+      if (!parts.length) {
+        timeDay.lastIndex = 0;
+        while ((m = timeDay.exec(line))) {
+          if (!parseDays(m[7]).length) continue;
+          parts.push(m[7] + ' ' + fmtRange(m));
+        }
       }
-      const dOnly = line.match(/^(?:.*\s)?(SAT|TH|[MTWHFS]{1,6})\s*$/);
-      pendingDays = (dOnly && parseDays(dOnly[1]).length && !parts.length) ? dOnly[1] : pendingDays;
+      // 3) TIME and DAY separated by other columns on the same line
+      if (!parts.length) {
+        const times = [...line.matchAll(anyTime)];
+        const noTime = line.replace(anyTime, ' ').replace(/\b(?:RM|ROOM)\s*\.?\s*[A-Z0-9-]+\b/g, ' ');
+        const dayHits = [...noTime.matchAll(anyDay)].map(x => x[1]).filter(d => parseDays(d).length);
+        if (times.length && dayHits.length) {
+          times.forEach((tm, idx) => parts.push((dayHits[idx] || dayHits[0]) + ' ' + fmtRange(tm)));
+        } else if (times.length && pendingDays) {
+          times.forEach(tm => parts.push(pendingDays + ' ' + fmtRange(tm)));
+        }
+      }
+      const dOnly = line.match(new RegExp('^(?:.*\\s)?(' + DAY_TOK + ')\\s*$'));
+      if (dOnly && parseDays(dOnly[1]).length && !parts.length) pendingDays = dOnly[1];
       if (parts.length) {
+        const code = extractCode(line, roomStr) || ('Subject ' + (out.length + 1));
         out.push({
-          code: code ? code[1].replace(/\s*-\s*/, ' ') : '',
-          room: room ? 'Room ' + room[1] : '',
+          code,
+          room: roomStr,
           teacher: '',
           meetings: parts.join(', ')
         });
@@ -352,10 +450,12 @@
       img.src = URL.createObjectURL(file);
     });
   }
+  let isReading = false;
   async function readImage() {
-    if (!imageFile) return;
+    if (!imageFile || isReading) return;
     if (typeof Tesseract === 'undefined') { $('status').textContent = 'OCR library failed to load (check internet).'; return; }
-    $('readBtn').disabled = true;
+    isReading = true;
+    $('file').disabled = true;
     $('prog').style.display = 'inline-block'; $('prog').value = 0;
     $('rawBox').style.display = 'none';
     let worker;
@@ -380,8 +480,18 @@
       }
       if (best.length) {
         // arrange: earliest day/time first
+        const parsed = best.map(r => parseMeetings(r.meetings));
+        const allM = parsed.flat();
         const key = r => { const m = parseMeetings(r.meetings).sort((a, b) => a.day - b.day || a.start - b.start)[0]; return m ? m.day * 100 + m.start : 9999; };
         best.sort((a, b) => key(a) - key(b));
+        // auto-fit grid hours & Saturday so no detected class is clipped off
+        if (allM.length) {
+          const minH = Math.max(5, Math.floor(Math.min(...allM.map(m => m.start))));
+          const maxH = Math.min(22, Math.ceil(Math.max(...allM.map(m => m.end))));
+          if (minH < +$('startHour').value) $('startHour').value = minH;
+          if (maxH > +$('endHour').value) $('endHour').value = maxH;
+          if (allM.some(m => m.day === 5)) $('showSat').checked = true;
+        }
         setRows(best);
         generate();
         $('status').textContent = 'Found ' + best.length + ' entries and generated the timetable. Please review and correct.';
@@ -397,7 +507,8 @@
       $('status').textContent = 'OCR failed: ' + e.message;
     } finally {
       if (worker) { try { await worker.terminate(); } catch (e) {} }
-      $('readBtn').disabled = false; $('prog').style.display = 'none';
+      isReading = false;
+      $('file').disabled = false; $('prog').style.display = 'none';
     }
   }
 
@@ -491,14 +602,24 @@
   function generate() {
     const S = getSettings();
     if (S.endHour <= S.startHour) { S.endHour = S.startHour + 1; }
-    const T = Object.assign({}, TEMPLATES[S.template], { header: S.headerColor });
+    const T = Object.assign({}, TEMPLATES[S.template] || TEMPLATES['Classic Blue'], { header: S.headerColor });
     const F = S.font, START_H = S.startHour, END_H = S.endHour;
     const nDays = S.showSat ? 6 : 5;
     const subjects = getRows();
     const items = [[], [], [], [], [], []];
+    let parsedCount = 0, hiddenCount = 0, plotted = 0;
     subjects.forEach((s, i) => {
-      const color = T.palette[i % T.palette.length];
-      parseMeetings(s.meetings).forEach(m => { if (m.day < nDays) items[m.day].push({ ...m, s, color }); });
+      const idx = Number.isFinite(s.ci) ? s.ci : i;
+      const color = s.custom || T.palette[idx % T.palette.length];
+      if (!s.custom && s.el) {
+        const sw = s.el.querySelector('.rowColor');
+        if (sw) sw.value = color;
+      }
+      parseMeetings(s.meetings).forEach(m => {
+        parsedCount++;
+        if (m.day < nDays) items[m.day].push({ ...m, s, color });
+        else hiddenCount++;
+      });
     });
     items.forEach(layoutDay);
 
@@ -576,7 +697,8 @@
 
     items.forEach((list, d) => list.forEach(it => {
       const s = Math.max(it.start, START_H), e = Math.min(it.end, END_H);
-      if (e <= s) return;
+      if (e <= s) { hiddenCount++; return; }
+      plotted++;
       const w = colW / it.cols;
       const x = x0 + timeW + colW * d + w * it.col + 2;
       const y = gy + (s - START_H) * rowH + 2;
@@ -585,14 +707,21 @@
       ctx.strokeStyle = T.grid; ctx.lineWidth = 1.5; ctx.strokeRect(x, y, w - 4, h);
       ctx.save(); ctx.beginPath(); ctx.rect(x, y, w - 4, h); ctx.clip();
       ctx.fillStyle = T.blockText || '#111827'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-      const lines = [];
-      const add = (txt, f) => { ctx.font = f; wrapText(ctx, txt, w - 12).forEach(l => lines.push({ t: l, f })); };
-      add(it.s.code, 'bold ' + fs(16) + F);
-      if (it.s.room) add(it.s.room, fs(13) + F);
-      if (S.showTeacher && it.s.teacher) add(it.s.teacher, fs(13) + F);
-      if (S.showTimes) lines.push({ t: fmt(it.start) + '-' + fmt(it.end), f: 'italic ' + fs(12) + F });
-      const lh = 17, total = lines.length * lh;
-      let ty = y + Math.max(4, (h - total) / 2);
+      let scale = 1, lines = [], lh = 17;
+      for (let tries = 0; tries < 5; tries++) {
+        lines = [];
+        const bsz = n => Math.max(9, Math.round(n * fk * scale)) + 'px ';
+        const add = (txt, f) => { ctx.font = f; wrapText(ctx, txt, Math.max(24, w - 12)).forEach(l => lines.push({ t: l, f })); };
+        if (it.s.code) add(it.s.code, 'bold ' + bsz(16) + F);
+        if (it.s.room) add(it.s.room, bsz(13) + F);
+        if (S.showTeacher && it.s.teacher) add(it.s.teacher, bsz(13) + F);
+        if (S.showTimes) add(fmt(it.start) + '-' + fmt(it.end), 'italic ' + bsz(12) + F);
+        lh = Math.max(11, Math.round(17 * fk * scale));
+        if (lines.length * lh <= h - 6) break;
+        scale *= 0.86;
+      }
+      const total = lines.length * lh;
+      let ty = y + Math.max(3, (h - total) / 2);
       lines.forEach(l => { ctx.font = l.f; ctx.fillText(l.t, x + (w - 4) / 2, ty); ty += lh; });
       ctx.restore();
     }));
@@ -604,6 +733,11 @@
     ctx.textBaseline = 'alphabetic';
     $('dlBtn').disabled = false;
     $('sizeInfo').textContent = cv.width + ' × ' + cv.height + ' px (' + (cv.height > cv.width ? 'vertical' : 'horizontal') + ')';
+    if (!subjects.length) $('genStatus').textContent = 'No subjects yet. Upload a schedule image or add rows above.';
+    else if (!plotted && parsedCount) $('genStatus').textContent = 'All ' + parsedCount + ' meeting(s) fall outside ' + fmt(START_H) + ' – ' + fmt(END_H) + ' (or on hidden Saturday). Adjust Start/End hour.';
+    else if (!plotted) $('genStatus').textContent = 'No valid meetings found. Check the Meetings column (e.g. M 8:00-10:00 AM, TH 1:00-2:00 PM).';
+    else if (hiddenCount) $('genStatus').textContent = 'Plotted ' + plotted + ' class block(s) (' + hiddenCount + ' outside ' + fmt(START_H) + '–' + fmt(END_H) + ' or hidden day).';
+    else $('genStatus').textContent = 'Plotted ' + plotted + ' class block(s).';
   }
   function download() {
     $('canvas').toBlob(blob => {
@@ -621,7 +755,8 @@
     const p = $('preview');
     if (imageFile) { p.src = URL.createObjectURL(imageFile); p.style.display = 'block'; readImage(); } else p.style.display = 'none';
   });
-  $('file').addEventListener('change', () => { if (imageFile) readImage(); });
+  $('title').addEventListener('input', () => { if (getRows().length) generate(); });
+  $('adviser').addEventListener('input', () => { if (getRows().length) generate(); });
   $('addBtn').onclick = () => addRow();
   $('genBtn').onclick = generate;
   $('dlBtn').onclick = download;
